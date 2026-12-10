@@ -69,6 +69,7 @@ Dữ liệu tài khoản, phiên đăng nhập, VIP, quyền, cấu hình, bản
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `PORT` | 8788 | cổng server Node |
+| `HOST` | tự chọn | `0.0.0.0` = mở cho máy khác trong mạng LAN (không đặt: có `GOLD_WEB_PASS` → mở, không có → chỉ máy này) |
 | `BRIDGE_URL` | http://127.0.0.1:8790 | địa chỉ mt5-bridge |
 | `MT5_LOGIN` | 220216454 | bridge chỉ nhận terminal đăng nhập đúng TK này |
 | `MT5_PATH` | tự dò | đường dẫn terminal64.exe nếu không tự dò được |

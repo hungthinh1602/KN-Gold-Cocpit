@@ -27,7 +27,9 @@ export function readSecret(file: string): string {
 
 export const config = {
   /** Cổng web (bản Python cũ đang dùng 8787 → bản mới dev chạy 8788 để chạy song song). */
-  port: Number(process.env.PORT ?? 8788),
+  port: Number(env("PORT") || 8788),
+  /** Địa chỉ lắng nghe. Trống = tự chọn (có GOLD_WEB_PASS → 0.0.0.0, không có → chỉ máy này). HOST=0.0.0.0 → mở cho máy khác trong mạng LAN. */
+  host: () => env("HOST"),
   /** Địa chỉ cầu nối MT5 (mt5-bridge/bridge.py). */
   bridgeUrl: process.env.BRIDGE_URL ?? "http://127.0.0.1:8790",
   /** Thời gian chờ tối đa mỗi lần gọi bridge (ms). */
