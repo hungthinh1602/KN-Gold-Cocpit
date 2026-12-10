@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { accountPage, loginHandler, requireAuth } from "./auth/auth.js";
 import { accountRouter } from "./routes/accounts.js";
-import { mongo } from "./db/mongo.js";
+import { db } from "./db/store.js";
 import { apiRouter } from "./routes/api.js";
 import { marketRouter } from "./routes/market.js";
 import { toolsRouter } from "./routes/tools.js";
@@ -19,8 +19,10 @@ import { webhookRouter } from "./routes/webhook.js";
 import { startMacro } from "./macro/service.js";
 import { startOrders, webhookStatus } from "./orders/service.js";
 import { startAiScan } from "./ai/service.js";
+import { startIbRecheck } from "./ib/flow.js";
 
 const app = express();
+app.set("trust proxy", "loopback");                            // sau Caddy / Cloudflare Tunnel chạy cùng máy → lấy đúng IP khách
 app.use(compression());                                        // nén gzip — dữ liệu nến nặng
 
 app.use(webhookRouter);                                        // /webhook (khóa bằng token, trước lớp đăng nhập)
@@ -50,7 +52,8 @@ startMacro();
 startOrders();
 startAiScan();
 startAlertWatch();
-void mongo.connect();                                          // kết nối MongoDB nếu đã cấu hình
+startIbRecheck();                                              // chỉ chạy khi IB_CHECK_MODE=api
+void db.connect();                                            // kết nối Cloudflare D1 nếu đã cấu hình (tạo bảng nếu chưa có)
 
 // Có mật khẩu (VPS) → mở cho mọi IP; không có (máy dev) → chỉ máy này.
 const isPublic = Boolean(config.webPassword());

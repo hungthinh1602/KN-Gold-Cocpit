@@ -10,7 +10,7 @@ import { mt5Sync, type Mt5Status } from "./mt5sync.js";
 import { knRank, parseKn, parseSignal, type KnEvent, type KnMessage } from "./parse.js";
 import { PIP_SIZE, type Order } from "./types.js";
 import { signalStats, type StatsOptions } from "./stats.js";
-import { mongo } from "../db/mongo.js";
+import { db } from "../db/store.js";
 import { notifyOrders, primeOrderNotify, telegramStatus } from "../notify/telegram.js";
 
 const FILE = "orders.json";
@@ -27,7 +27,7 @@ primeOrderNotify(orders);                 // lệnh cũ trong file → không g�
 const save = () => {
   notifyOrders(orders);                   // sự kiện mới → Telegram
   writeJson(FILE, orders);
-  if (mongo.configured) void mongo.ordersSave(orders as unknown as Record<string, unknown>[]).catch((e) => console.warn(`[mongo] order sync: ${(e as Error).message}`));
+  if (db.configured) void db.ordersSave(orders as unknown as Record<string, unknown>[]).catch((e) => console.warn(`[d1] order sync: ${(e as Error).message}`));
 };
 const isActive = (o: Order) => o.state === "pending" || o.state === "open";
 
@@ -275,17 +275,17 @@ export function startOrders() {
     setTimeout(run, POLL_MS);                              // chạy tuần tự, không chồng vòng
   };
   const bootstrap = async () => {
-    if (!mongo.configured) { run(); return; }
+    if (!db.configured) { run(); return; }
     try {
-      const stored = await mongo.ordersLoad();
+      const stored = await db.ordersLoad();
       if (stored.length) {
         orders.splice(0, orders.length, ...(stored as unknown as Order[]));
         primeOrderNotify(orders);
         writeJson(FILE, orders);
       } else if (orders.length) {
-        await mongo.ordersSave(orders as unknown as Record<string, unknown>[]);
+        await db.ordersSave(orders as unknown as Record<string, unknown>[]);
       }
-    } catch (e) { console.warn(`[mongo] order restore: ${(e as Error).message}`); }
+    } catch (e) { console.warn(`[d1] order restore: ${(e as Error).message}`); }
     run();
   };
   void bootstrap();
@@ -320,7 +320,7 @@ export function clearTestOrders() {
   orders.length = 0;
   orders.push(...keep);
   save();
-  if (mongo.configured) void mongo.ordersDeleteTest().catch((e) => console.warn(`[mongo] delete test orders: ${(e as Error).message}`));
+  if (db.configured) void db.ordersDeleteTest().catch((e) => console.warn(`[d1] delete test orders: ${(e as Error).message}`));
 }
 
 /** Lệnh đã đóng (thắng/thua) của tín hiệu TradingView, không gồm lệnh test và lệnh MT5 cá nhân — cho trang giới thiệu công khai. */

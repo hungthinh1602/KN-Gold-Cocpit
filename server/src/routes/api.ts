@@ -14,7 +14,7 @@ import { writeJson } from "../lib/store.js";
 import { macro } from "../macro/service.js";
 import { clearTestOrders, ordersPayload, ordersStats, setOrderNote } from "../orders/service.js";
 import { aiLevels, aiLive, aiPayload } from "../ai/service.js";
-import { mongo } from "../db/mongo.js";
+import { db } from "../db/store.js";
 
 export const apiRouter = Router();
 
@@ -69,6 +69,6 @@ apiRouter.post("/ai/note", express.json({ limit: "200kb" }), (req, res) => {
   }
   const note = { ai_text: aiText, macro: String(req.body?.macro ?? ""), ts: Date.now() / 1000 };
   writeJson("ai_note.json", note);
-  if (mongo.configured) void mongo.noteSave(note).catch((e) => console.warn(`[mongo] AI note sync: ${(e as Error).message}`));
+  if (db.configured) void db.noteSave(note).catch((e) => console.warn(`[d1] AI note sync: ${(e as Error).message}`));
   res.json({ ok: true });
 });

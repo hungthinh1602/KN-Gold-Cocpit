@@ -19,7 +19,7 @@ const MAX_QUEUE = 200;
 const MAX_TRIES = 4;
 const EVENT_MAX_AGE_SEC = 15 * 60;   // sự kiện cũ hơn mức này không gửi (phòng gửi dồn sau khi khởi động lại)
 
-interface Job { chat: string; text: string; tries: number }
+interface Job { chat: string; text: string; tries: number; markup?: unknown }
 
 export const telegramStatus: { enabled: boolean; sent: number; failed: number; lastErr: string | null; lastOk: number | null } =
   { enabled: false, sent: 0, failed: 0, lastErr: null, lastOk: null };
@@ -41,7 +41,7 @@ async function sendNow(job: Job): Promise<void> {
   const res = await fetch(`https://api.telegram.org/bot${config.telegramToken()}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: job.chat, text: job.text, parse_mode: "HTML", disable_web_page_preview: true }),
+    body: JSON.stringify({ chat_id: job.chat, text: job.text, parse_mode: "HTML", disable_web_page_preview: true, ...(job.markup ? { reply_markup: job.markup } : {}) }),
     signal: AbortSignal.timeout(15_000),
   });
   if (res.ok) return;
@@ -85,14 +85,30 @@ async function pump() {
 }
 
 /** Xếp 1 tin vào hàng gửi (HTML của Telegram). */
-export function telegramSend(text: string, chats: string[] = signalChats()) {
+export function telegramSend(text: string, chats: string[] = signalChats(), markup?: unknown) {
   if (!config.telegramToken()) return;
   for (const chat of chats) {
     if (queue.length >= MAX_QUEUE) { telegramStatus.failed++; telegramStatus.lastErr = "hàng gửi đầy — bỏ bớt tin"; return; }
-    queue.push({ chat, text, tries: 0 });
+    queue.push({ chat, text, tries: 0, markup });
   }
   void pump();
 }
+
+/** Nơi nhận thông báo quản trị. KHÔNG dùng lại nhóm tín hiệu (tránh lộ thông tin khách vào nhóm VIP). */
+const adminChats = () => splitChats(config.telegramAdminChatId());
+export const telegramAdminEnabled = () => Boolean(config.telegramToken()) && adminChats().length > 0;
+
+/** Telegram chỉ nhận nút link http(s) công khai (không nhận localhost / IP nội bộ). */
+const okButtonUrl = (u: string) => /^https?:\/\/[^/]*\.[a-z]{2,}(?::\d+)?(\/|$)/i.test(u) && !/^https?:\/\/(localhost|127\.|10\.|192\.168\.)/i.test(u);
+
+/** Gửi thông báo cho admin, kèm hàng nút link (bỏ nút nào có link không hợp lệ). */
+export function telegramSendAdmin(text: string, buttons: { text: string; url: string }[] = []) {
+  if (!telegramAdminEnabled()) return;
+  const row = buttons.filter((b) => okButtonUrl(b.url));
+  telegramSend(text, adminChats(), row.length ? { inline_keyboard: [row] } : undefined);
+}
+
+export { esc as telegramEscape };
 
 // ─────────────────────────────  định dạng tin  ─────────────────────────────
 
@@ -129,7 +145,7 @@ const seen = new Map<string, number>();   // id lệnh → số sự kiện đã
 
 const eligible = (o: Order) => o.src !== "mt5" && (!o.test || config.telegramSendTest());
 
-/** Đánh dấu mọi sự kiện hiện có là đã xử lý (gọi khi khởi động / sau khi nạp lệnh từ MongoDB). */
+/** Đánh dấu mọi sự kiện hiện có là đã xử lý (gọi khi khởi động / sau khi nạp lệnh từ DB). */
 export function primeOrderNotify(orders: Order[]) {
   seen.clear();
   for (const o of orders) seen.set(o.id, o.events.length);

@@ -7,7 +7,7 @@
 import { Router } from "express";
 import path from "node:path";
 import { isAuthed } from "../auth/auth.js";
-import { mongo } from "../db/mongo.js";
+import { db } from "../db/store.js";
 import { macro } from "../macro/service.js";
 import { mt5 } from "../mt5/client.js";
 import { avgEntry } from "../orders/engine.js";
@@ -101,7 +101,7 @@ export function publicRouter(webDist: string) {
   r.get("/api/public/home", async (req, res) => {
     try {
       if (!cache || Date.now() - cache.at > CACHE_MS) cache = { at: Date.now(), body: await build() };
-      const login = mongo.configured ? "/auth" : "/dang-nhap";
+      const login = db.configured ? "/auth" : "/dang-nhap";
       res.json({ ...cache.body, authed: await isAuthed(req), links: { login, register: login } });
     } catch (e) {
       res.status(500).json({ error: (e as Error).message });
