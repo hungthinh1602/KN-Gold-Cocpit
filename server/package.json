@@ -10,7 +10,8 @@
     "d1:schema": "tsx scripts/d1-schema.ts",
     "import-users": "tsx scripts/import-users.ts",
     "test:auth": "tsx scripts/test-auth.ts",
-    "demo:seed": "tsx scripts/demo-seed.ts"
+    "demo:seed": "tsx scripts/demo-seed.ts",
+    "demo:cho": "tsx scripts/demo-pending.ts"
   },
   "dependencies": {
     "compression": "^1.7.5",
