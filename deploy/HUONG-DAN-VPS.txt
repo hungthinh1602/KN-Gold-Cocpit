@@ -34,5 +34,7 @@ D. HẰNG NGÀY
   - Ngắt Remote Desktop bằng dấu X (KHÔNG Sign out) để MT5 + web vẫn chạy.
   - MT5 GTC (TK 220216454) phải luôn mở và đăng nhập. Nếu MT5 bị kẹt, cầu nối tự khởi động lại.
 
+Tài khoản thành viên (Cloudflare D1 + đăng nhập Google): xem deploy\HUONG-DAN-D1-GOOGLE.md
+
 Dữ liệu + khoá nằm ở C:\buong-lai-vang\server\data (web_password.txt, tv_webhook_token.txt,
 ai_push_key.txt, orders.json, cau-hinh.env = cổng đang dùng). Không gửi các file này cho ai.

@@ -25,6 +25,11 @@ const ORDERS_MS = 3_000;   // Lệnh Live: tải ở mọi tab để thông báo
 export function App() {
   const t = useT();
   const [stored, setPage] = useStoredState<string>("page", "macro");
+  // Link từ tin Telegram quản trị: /?page=admin → mở thẳng tab Quản trị
+  useEffect(() => {
+    const want = new URLSearchParams(location.search).get("page");
+    if (want === "admin" || want === "account") { setPage(want); history.replaceState(null, "", location.pathname); }
+  }, []);
   const page: Page = stored === "ai" || stored === "stats" || stored === "account" || stored === "admin" ? stored : "macro";
   const [macro, setMacro] = useState<MacroData | null>(null);
   const [netErr, setNetErr] = useState(false);

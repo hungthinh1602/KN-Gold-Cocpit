@@ -1,12 +1,15 @@
 /**
- * Khoá web: có mật khẩu (web_password.txt / GOLD_WEB_PASS) → bắt đăng nhập, cookie nhớ 30 ngày.
- * Không có mật khẩu → mở tự do (máy dev).
+ * Khoá web:
+ *   - Tài khoản thành viên (Cloudflare D1): chỉ tài khoản "active" và không còn phải đổi mật khẩu tạm mới vào được dashboard.
+ *     Tài khoản pending / locked / phải đổi mật khẩu → chuyển về /auth để xem màn hình chờ duyệt / đổi mật khẩu.
+ *   - Mật khẩu chung (web_password.txt / GOLD_WEB_PASS): cửa vào dự phòng cho admin, cookie nhớ 30 ngày.
+ *   - Không có DB lẫn mật khẩu chung → mở tự do (máy dev).
  * Riêng /api/ai* chấp nhận header X-AI-Key (khóa đẩy bài phân tích từ chat).
  */
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { config } from "../config.js";
-import { mongo, sessionCookie } from "../db/mongo.js";
+import { db, sessionCookie, type Session } from "../db/store.js";
 import { LOGIN_PAGE } from "./loginPage.js";
 import { ACCOUNT_PAGE } from "./accountPage.js";
 
@@ -29,14 +32,21 @@ export function aiKeyOk(req: Request): boolean {
   return Boolean(key) && req.originalUrl.startsWith("/api/ai") && req.get("X-AI-Key") === key;
 }
 
+/** Phiên thành viên của request (kể cả pending/locked), null nếu chưa đăng nhập. */
+export async function sessionOf(req: Request): Promise<Session | null> {
+  const t = cookieOf(req, sessionCookie);
+  return t ? db.session(t) : null;
+}
+
+/** Phiên đủ điều kiện vào dashboard. */
+export const sessionUsable = (s: Session | null) => Boolean(s && s.status === "active" && !s.must_change_password);
+
 export async function isAuthed(req: Request): Promise<boolean> {
   const pw = config.webPassword();
   if (aiKeyOk(req)) return true;
-  if (!pw && !mongo.configured) return true;
+  if (!pw && !db.configured) return true;
   if (pw && cookieOf(req, COOKIE) === token(pw)) return true;
-  const accountToken = cookieOf(req, sessionCookie);
-  if (accountToken && await mongo.session(accountToken)) return true;
-  return false;
+  return sessionUsable(await sessionOf(req));
 }
 
 const loginHtml = (err = "") => LOGIN_PAGE.replace("__ERR__", err ? `<div class="err">${err}</div>` : "");
@@ -45,10 +55,17 @@ const loginHtml = (err = "") => LOGIN_PAGE.replace("__ERR__", err ? `<div class=
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   void isAuthed(req).then((ok) => {
     if (ok) return next();
-    if (req.method === "GET" && req.path === "/") res.redirect(302, "/gioi-thieu");   // khách lạ → trang giới thiệu
-    else if (req.path.startsWith("/api/")) res.status(mongo.configured && !mongo.ready ? 503 : 401).json({ error: mongo.configured && !mongo.ready ? mongo.error : "Chưa đăng nhập" });
-    else if (mongo.configured) res.redirect(302, "/auth");
-    else res.type("html").send(loginHtml());
+    void sessionOf(req).then((s) => {
+      if (req.path.startsWith("/api/")) {
+        if (db.configured && !db.ready) return res.status(503).json({ error: db.error });
+        if (s) return res.status(403).json({ error: s.must_change_password ? "Cần đổi mật khẩu trước khi tiếp tục" : s.status === "pending" ? "Tài khoản đang chờ duyệt" : "Tài khoản đã bị khóa", status: s.status, must_change_password: s.must_change_password });
+        return res.status(401).json({ error: "Chưa đăng nhập" });
+      }
+      if (s) return res.redirect(302, "/auth");                                      // đã đăng nhập nhưng chưa được vào → màn hình chờ / đổi mật khẩu
+      if (req.method === "GET" && req.path === "/") return res.redirect(302, "/gioi-thieu");   // khách lạ → trang giới thiệu
+      if (db.configured) return res.redirect(302, "/auth");
+      res.type("html").send(loginHtml());
+    }).catch(next);
   }).catch(next);
 }
 

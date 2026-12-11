@@ -27,7 +27,9 @@ export function readSecret(file: string): string {
 
 export const config = {
   /** Cổng web (bản Python cũ đang dùng 8787 → bản mới dev chạy 8788 để chạy song song). */
-  port: Number(process.env.PORT ?? 8788),
+  port: Number(env("PORT") || 8788),
+  /** Địa chỉ lắng nghe. Trống = tự chọn (có GOLD_WEB_PASS → 0.0.0.0, không có → chỉ máy này). HOST=0.0.0.0 → mở cho máy khác trong mạng LAN. */
+  host: () => env("HOST"),
   /** Địa chỉ cầu nối MT5 (mt5-bridge/bridge.py). */
   bridgeUrl: process.env.BRIDGE_URL ?? "http://127.0.0.1:8790",
   /** Thời gian chờ tối đa mỗi lần gọi bridge (ms). */
@@ -43,9 +45,51 @@ export const config = {
   telegramChatId: () => process.env.TELEGRAM_CHAT_ID?.trim() || readEnv("TELEGRAM_CHAT_ID"),
   telegramAlertChatId: () => process.env.TELEGRAM_ALERT_CHAT_ID?.trim() || readEnv("TELEGRAM_ALERT_CHAT_ID"),
   telegramSendTest: () => (process.env.TELEGRAM_SEND_TEST?.trim() || readEnv("TELEGRAM_SEND_TEST")) === "1",
-  /** MongoDB Atlas URI. Keep credentials out of tracked files. */
-  mongoUri: () => process.env.MONGODB_URI?.trim() || readEnv("MONGODB_URI") || process.env.MONGO_URI?.trim() || readEnv("MONGO_URI"),
+  /** Nhóm/người nhận thông báo quản trị (khách mới chờ duyệt, khách bị khóa). Mặc định = TELEGRAM_CHAT_ID. */
+  telegramAdminChatId: () => env("TELEGRAM_ADMIN_CHAT_ID"),
+
+  /** Cloudflare D1 (db/d1.ts). */
+  d1: {
+    mode: () => env("D1_MODE").toLowerCase(),
+    workerUrl: () => env("D1_WORKER_URL"),
+    workerSecret: () => env("D1_WORKER_SECRET"),
+    accountId: () => env("CF_ACCOUNT_ID"),
+    databaseId: () => env("CF_D1_DATABASE_ID"),
+    apiToken: () => env("CF_API_TOKEN"),
+    localFile: () => env("D1_LOCAL_FILE"),
+  },
+
+  /** Đăng nhập Google: OAuth Client ID (loại "Web application") trên Google Cloud Console. */
+  googleClientId: () => env("GOOGLE_CLIENT_ID"),
+  /** Email luôn là admin khi đăng nhập Google (cách nhau dấu phẩy). */
+  adminEmails: () => env("ADMIN_EMAILS").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
+  /** Cho phép đăng ký bằng tên đăng nhập + mật khẩu (mặc định tắt — chỉ đăng ký bằng Gmail). */
+  allowPasswordRegister: () => env("ALLOW_PASSWORD_REGISTER") === "1",
+  /** Địa chỉ công khai của web (để gắn link trong tin Telegram), vd https://app.kncoffeetrading.com */
+  publicUrl: () => env("PUBLIC_URL").replace(/\/+$/, ""),
+  /** Link Telegram để khách liên hệ admin, vd https://t.me/kncoffee_admin */
+  adminTelegramUrl: () => env("ADMIN_TELEGRAM_URL"),
+  /** Link mở tài khoản sàn dưới hệ thống KN (nút "Tôi chưa có tài khoản"). */
+  ibRegisterUrl: () => env("IB_REGISTER_URL"),
+
+  /** Xác minh khách thuộc hệ thống KN (ib/verifier.ts). */
+  ib: {
+    /** manual = admin tra tay trên KN Portal rồi duyệt; api = server tự gọi API KN Portal. */
+    mode: () => (env("IB_CHECK_MODE").toLowerCase() === "api" ? "api" : "manual") as "manual" | "api",
+    apiUrl: () => env("IB_CHECK_API_URL"),
+    apiKey: () => env("IB_CHECK_API_KEY"),
+    /** Link tra cứu cho admin, {email} được thay bằng email khách. */
+    checkUrlTemplate: () => env("IB_CHECK_URL_TEMPLATE") || "https://kncoffeetrading.com/check?tim={email}#kq",
+    /** Ngừng giao dịch quá số ngày này → khóa (chỉ khi IB_CHECK_MODE=api). */
+    inactiveDays: () => Number(env("IB_INACTIVE_DAYS") || 60),
+    /** Kiểm tra lại mỗi khách sau số ngày này (chỉ khi IB_CHECK_MODE=api). */
+    recheckDays: () => Number(env("IB_RECHECK_DAYS") || 7),
+  },
 };
+
+function env(key: string): string {
+  return process.env[key]?.trim() || readEnv(key);
+}
 
 function readEnv(key: string): string {
   const files = new Set([

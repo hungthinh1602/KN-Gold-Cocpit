@@ -20,9 +20,12 @@ buong-lai-vang/
 │     ├─ orders/      Lệnh Live: đọc tín hiệu, theo dõi nến M1, đồng bộ lệnh MT5
 │     ├─ engines/     bộ máy phân tích (structure, smc, ict, crt, classic, lenses, scan, cungcau, wave, schools)
 │     ├─ ai/          dịch vụ quét 5 phút + /api/ai
+│     ├─ db/          Cloudflare D1: d1.ts (kết nối), schema.ts (bảng), store.ts (tài khoản, phiên, VIP…)
+│     ├─ ib/          xác minh khách thuộc hệ thống KN (manual / API KN Portal), tự khóa định kỳ
 │     └─ routes/      API: /api/data /api/orders /api/ai/note /webhook /login
 │  ├─ data/           (DATA_DIR) web_password.txt, tv_webhook_token.txt, ai_push_key.txt, orders.json, ai_note.json
 │  └─ scripts/        kiểm tra (test-engine.ts)
+├─ cloudflare/d1-proxy/  Worker nhỏ nối server với D1 (wrangler.toml, schema.sql)
 └─ web/               React + Vite + TypeScript
    └─ src/
       ├─ App.tsx      khung trang: tiêu đề, thanh phiên, 2 tab, chân trang
@@ -50,19 +53,23 @@ npm run dev:server               # cửa sổ 2: server Node (8788)
 npm run dev:web                  # cửa sổ 3: web dev có hot-reload (5173) — hoặc `npm run build -w web` rồi mở 8788
 ```
 
-### MongoDB và tài khoản thành viên
+### Tài khoản thành viên (Cloudflare D1 + Google)
 
-Ứng dụng Node hiện có thể dùng MongoDB Atlas như bản Python cũ. Sao chép `.env.example` thành `.env`, điền `MONGODB_URI` tại máy chạy server rồi khởi động lại. `AI_PUSH_KEY` và `TV_WEBHOOK_TOKEN` là tùy chọn cho hai API tương ứng. Không đưa giá trị bí mật lên Git. Nếu chưa cấu hình URI, dashboard vẫn chạy ở chế độ dev; đăng ký, đăng nhập, quản trị thành viên và thanh toán VIP cần MongoDB. Không có `GOLD_WEB_PASS`, server chỉ lắng nghe localhost.
+Dữ liệu tài khoản, phiên đăng nhập, VIP, quyền, cấu hình, bản sao Lệnh Live và bài AI lưu trên **Cloudflare D1** (SQL), server trên VPS gọi qua một Worker nhỏ (`cloudflare/d1-proxy`). Bảng được tạo tự động khi server khởi động. Hướng dẫn cài đặt từng bước: **`deploy/HUONG-DAN-D1-GOOGLE.md`**.
 
-Database mặc định là `gold_dashboard`. Các collection được tạo tự động khi kết nối: `orders`, `ai_notes`, `ai_notes_archive`, `users`, `sessions`, `vip_payments`, `permissions`, `webhook_configs`, `ib_configs`. Lệnh và ghi chú AI tiếp tục lưu JSON dự phòng trong `server/data/` và đồng bộ lên MongoDB. Tài khoản dùng session cookie `kn_session`; đăng ký tài khoản đầu tiên qua `/auth`, sau đó cấp role quản trị trong MongoDB: `db.users.updateOne({ username: "TEN_DANG_NHAP" }, { $set: { role: "admin" } })`.
-
-Các API tài khoản/VIP đã được chuyển trước: `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `/api/auth/logout`, `/api/users`, `/api/vip/*`, `/api/admin/stats`. Giao diện có trang thành viên và trang quản trị; xác nhận giao dịch VIP mới cấp hoặc gia hạn quyền. Giá gói giữ theo bản demo Python: Starter 30 ngày (1.200.000₫), Pro 90 ngày (2.880.000₫), Lifetime (9.990.000₫). Hãy rà soát lại giá và phương thức thanh toán trước khi mở cho người dùng thật.
+- Trang này chỉ dành cho khách đã mở tài khoản sàn dưới link KN. Khách đăng nhập/đăng ký bằng **Gmail** (Google Identity Services) → trạng thái *chờ duyệt* → admin tra email trên KN Portal (nút 🔎 Check link trong tin Telegram) → **Duyệt**. Khi có API KN Portal (`IB_CHECK_MODE=api`), khách "Đã có" ở bất kỳ sàn nào trong 5 sàn được tự duyệt, và khách rời hệ thống / ngừng giao dịch quá `IB_INACTIVE_DAYS` ngày bị tự khóa.
+- Nhập hàng loạt khách đã xác minh (Quản trị → Nhập danh sách, hoặc `npm run import-users -w server -- file.csv`): tài khoản mở ngay, chưa có mật khẩu — khách đăng nhập bằng Google, hoặc nhắn admin qua Telegram để được cấp **mật khẩu tạm** (bắt đổi ở lần đăng nhập đầu).
+- Đổi / đặt mật khẩu ở tab 👤 Tài khoản. Mật khẩu băm bằng scrypt (mật khẩu kiểu cũ của bản Python vẫn đăng nhập được và được băm lại).
+- Trạng thái tài khoản: `pending` (chờ duyệt) · `active` · `locked` (bị khóa, có lý do, khách gửi lại thông tin được) · `banned`. Chỉ `active` vào được dashboard.
+- Chưa cấu hình D1 → dashboard vẫn chạy chế độ dev. `GOLD_WEB_PASS` (mật khẩu chung) vẫn dùng được như cửa vào dự phòng.
+- Kiểm tra toàn bộ luồng không cần Cloudflare/Google: `cd server && npm run test:auth`.
 
 ## Biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `PORT` | 8788 | cổng server Node |
+| `HOST` | tự chọn | `0.0.0.0` = mở cho máy khác trong mạng LAN (không đặt: có `GOLD_WEB_PASS` → mở, không có → chỉ máy này) |
 | `BRIDGE_URL` | http://127.0.0.1:8790 | địa chỉ mt5-bridge |
 | `MT5_LOGIN` | 220216454 | bridge chỉ nhận terminal đăng nhập đúng TK này |
 | `MT5_PATH` | tự dò | đường dẫn terminal64.exe nếu không tự dò được |
@@ -73,6 +80,17 @@ Các API tài khoản/VIP đã được chuyển trước: `/api/auth/register`,
 | `TELEGRAM_CHAT_ID` | — | nhóm/kênh nhận tín hiệu Lệnh Live, nhiều nơi cách nhau dấu phẩy |
 | `TELEGRAM_ALERT_CHAT_ID` | = `TELEGRAM_CHAT_ID` | nơi nhận cảnh báo giá đã chạm |
 | `TELEGRAM_SEND_TEST` | 0 | `1` = gửi cả lệnh test (có nhãn [TEST]) |
+| `TELEGRAM_ADMIN_CHAT_ID` | — | nhóm admin nhận "khách chờ duyệt" / "đã tự khóa" (không dùng nhóm VIP) |
+| `D1_MODE` | — | `worker` / `rest` / `local` — xem `deploy/HUONG-DAN-D1-GOOGLE.md` |
+| `D1_WORKER_URL`, `D1_WORKER_SECRET` | — | địa chỉ + khóa Worker `cloudflare/d1-proxy` |
+| `GOOGLE_CLIENT_ID` | — | OAuth Client ID (Web) cho nút Đăng nhập bằng Google |
+| `ADMIN_EMAILS` | — | Gmail luôn là admin |
+| `PUBLIC_URL` | — | địa chỉ web https (link trong tin Telegram) |
+| `ADMIN_TELEGRAM_URL` | — | link Telegram khách bấm "Liên hệ admin" |
+| `IB_REGISTER_URL` | — | link mở tài khoản sàn qua KN |
+| `IB_CHECK_MODE` | manual | `manual` = admin duyệt tay · `api` = gọi API KN Portal |
+| `IB_CHECK_API_URL`, `IB_CHECK_API_KEY` | — | API KN Portal (khi `api`) |
+| `IB_INACTIVE_DAYS` / `IB_RECHECK_DAYS` | 60 / 7 | khóa khi ngừng GD quá N ngày / chu kỳ kiểm tra lại |
 
 ### Bot Telegram
 
@@ -95,6 +113,9 @@ Chỉ gửi tín hiệu TradingView, không gửi lệnh MT5 cá nhân. Cách b�
 | `GET /api/ai?tf=` | quét phân tích (mỗi 5 phút) — chỉ gửi nến của khung `tf` |
 | `GET /api/ai/live?tf=` | 3 nến cuối + giá (chart chạy trực tiếp) |
 | `GET /api/health` · `/api/candles?tf=` · `/api/tick` | MT5 qua bridge |
+| `GET /api/auth/config` · `POST /api/auth/google` · `POST /api/auth/login` · `GET /api/auth/me` | đăng nhập Google / mật khẩu |
+| `POST /api/auth/change-password` · `POST /api/auth/claim` | đổi mật khẩu · khách chờ duyệt gửi sàn + số TK |
+| `POST /api/admin/users/approve` · `/reject` · `/temp-password` · `/recheck` · `POST /api/admin/import` · `GET /api/admin/logs` | quản trị (admin) |
 | `GET /api/stats?days=&mt5=` | thống kê hiệu suất tín hiệu cho tab 📈 Hiệu suất (`days=0`: tất cả; `mt5=1`: gồm lệnh MT5) · kiểm tra: `npx tsx scripts/test-stats.ts` |
 
 ## Lộ trình chuyển đổi

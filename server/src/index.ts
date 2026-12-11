@@ -4,12 +4,13 @@
  */
 import express from "express";
 import compression from "compression";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { accountPage, loginHandler, requireAuth } from "./auth/auth.js";
 import { accountRouter } from "./routes/accounts.js";
-import { mongo } from "./db/mongo.js";
+import { db } from "./db/store.js";
 import { apiRouter } from "./routes/api.js";
 import { marketRouter } from "./routes/market.js";
 import { toolsRouter } from "./routes/tools.js";
@@ -19,8 +20,10 @@ import { webhookRouter } from "./routes/webhook.js";
 import { startMacro } from "./macro/service.js";
 import { startOrders, webhookStatus } from "./orders/service.js";
 import { startAiScan } from "./ai/service.js";
+import { startIbRecheck } from "./ib/flow.js";
 
 const app = express();
+app.set("trust proxy", "loopback");                            // sau Caddy / Cloudflare Tunnel chạy cùng máy → lấy đúng IP khách
 app.use(compression());                                        // nén gzip — dữ liệu nến nặng
 
 app.use(webhookRouter);                                        // /webhook (khóa bằng token, trước lớp đăng nhập)
@@ -50,12 +53,21 @@ startMacro();
 startOrders();
 startAiScan();
 startAlertWatch();
-void mongo.connect();                                          // kết nối MongoDB nếu đã cấu hình
+startIbRecheck();                                              // chỉ chạy khi IB_CHECK_MODE=api
+void db.connect();                                            // kết nối Cloudflare D1 nếu đã cấu hình (tạo bảng nếu chưa có)
 
 // Có mật khẩu (VPS) → mở cho mọi IP; không có (máy dev) → chỉ máy này.
+// HOST=0.0.0.0 trong .env → mở cho điện thoại / máy khác cùng mạng LAN.
 const isPublic = Boolean(config.webPassword());
-app.listen(config.port, isPublic ? "0.0.0.0" : "127.0.0.1", () => {
+const host = config.host() || (isPublic ? "0.0.0.0" : "127.0.0.1");
+const lanIps = () => Object.values(os.networkInterfaces()).flat()
+  .filter((i): i is os.NetworkInterfaceInfo => Boolean(i && i.family === "IPv4" && !i.internal)).map((i) => i.address);
+app.listen(config.port, host, () => {
   console.log(`Buong Lai Vang (Node) chay tai http://localhost:${config.port}${isPublic ? " (mo Internet, co khoa)" : ""}`);
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    for (const ip of host === "0.0.0.0" ? lanIps() : [host]) console.log(`  May khac trong mang LAN mo: http://${ip}:${config.port}`);
+    if (!isPublic && !db.configured) console.warn("  CANH BAO: chua co DB (D1_MODE) va GOLD_WEB_PASS -> ai trong mang cung vao duoc khong can dang nhap");
+  }
 });
 
 // Cổng 80 chỉ để nhận webhook TradingView (TradingView chỉ bắn 80/443).
