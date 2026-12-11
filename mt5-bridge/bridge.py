@@ -13,7 +13,8 @@ nội bộ 127.0.0.1 cho server Node.js.
   GET /deals?position=123             -> các deal của 1 vị thế (để biết đóng TP/SL/tay)
 
 Cấu hình qua biến môi trường:
-  MT5_LOGIN   (mặc định 220216454)  — chỉ nhận terminal đăng nhập đúng TK này
+  MT5_LOGIN   (mặc định 220216454)  — chỉ nhận terminal đăng nhập đúng TK này;
+                                     MT5_LOGIN=0 → nhận MT5 nào đang đăng nhập (dùng cho TK demo / máy thử)
   MT5_PATH    — đường dẫn terminal64.exe (nếu không tự dò được)
   BRIDGE_PORT (mặc định 8790)
 """
@@ -75,7 +76,7 @@ def _connect():
             if not mt5.initialize(path=p):
                 continue
             acc = mt5.account_info()
-            if acc and acc.login == WANT_LOGIN:
+            if acc and (acc.login == WANT_LOGIN or (WANT_LOGIN == 0 and acc.login)):
                 sym = next((n for n in GOLD_NAMES if mt5.symbol_info(n) is not None), None)
                 if sym is None:
                     xs = [s.name for s in (mt5.symbols_get() or []) if "XAU" in s.name.upper()]
@@ -88,8 +89,8 @@ def _connect():
             mt5.shutdown()
         except Exception:
             pass
-    _state["err"] = "Không thấy MT5 nào đang đăng nhập TK %d%s" % (
-        WANT_LOGIN, (" — đang mở: " + ", ".join(wrong)) if wrong else "")
+    _state["err"] = "Không thấy MT5 nào đang đăng nhập %s%s" % (
+        ("TK %d" % WANT_LOGIN) if WANT_LOGIN else "(bất kỳ TK nào)", (" — đang mở: " + ", ".join(wrong)) if wrong else "")
     _state["next_try"] = time.time() + 20
     return False
 
@@ -220,7 +221,7 @@ def main():
     except Exception:
         pass
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)   # chỉ nội bộ máy, không mở ra Internet
-    print("MT5 bridge chay tai http://127.0.0.1:%d (TK %d)" % (PORT, WANT_LOGIN))
+    print("MT5 bridge chay tai http://127.0.0.1:%d (%s)" % (PORT, ("TK %d" % WANT_LOGIN) if WANT_LOGIN else "nhan moi TK - che do demo"))
     srv.serve_forever()
 
 
