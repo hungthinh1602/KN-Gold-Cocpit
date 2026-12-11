@@ -3,6 +3,8 @@
  * - Đỉnh/đáy theo RÂU nến, phá vỡ phải ĐÓNG NẾN.
  * - Nhịp hồi hợp lệ = "Đáy/đỉnh hình thành": sau mốc Weak đã có 1 đáy/đỉnh nhỏ (pivot N nến: chính 5, nội bộ 2).
  * - BOS = hồi hợp lệ + đóng qua Weak; CHoCH = đóng qua Strong; Sweep = râu qua mốc, thân đóng lại.
+ * - Sau mỗi phá vỡ quét lại cả đoạn tìm đáy/đỉnh hồi thật (rescanLeg); IDM = đáy/đỉnh nhịp hồi cuối trước Weak
+ *   (khớp bản vá Pine 24/10 + 26/10).
  * - NỘI BỘ chạy trong đoạn sóng chính: mỗi lần sóng chính BOS/CHoCH, nội bộ khởi động lại từ
  *   điểm cấu trúc chính mới nhất và tính lại các nến từ đó (xoá hình vẽ nội bộ đoạn cũ).
  * Không dính tới SMC.
@@ -31,6 +33,7 @@ class Wave {
   post: number | null = null; postX: number | null = null;     // cực trị theo hướng trend sau pb
   peak: number | null = null; peakX: number | null = null;     // cực trị tuyệt đối của sóng
   retr: number | null = null; retrX: number | null = null;     // cực trị ngược hướng sau peak
+  idm: number | null = null; idmX: number | null = null;       // IDM = đáy/đỉnh nhịp hồi cuối cùng trước Weak
   idmHit = false; flip = false; valid = false; extSwept = false; protSwept = false;
   chX: number | null = null;
   pl: number | null = null; plX: number | null = null;
@@ -52,7 +55,26 @@ class Wave {
     this.ptX = x;
   }
 
+  /** Quét lại nhịp hồi trong đoạn (fromX → x) để lấy ĐÚNG cực trị của đoạn, thay vì lấy râu của
+   *  chính nến phá vỡ (bỏ sót đỉnh/đáy hồi thật → Strong sai → CHoCH giả). Giống rescanLeg của Pine. */
+  private rescanLeg(bars: Bar[], fromX: number, x: number) {
+    this.pb = this.post = null;
+    this.pbX = this.postX = x;
+    if (fromX >= x) return;
+    for (let k = Math.max(fromX + 1, x - 1000); k <= x; k++) {
+      const hk = bars[k].high, lk = bars[k].low;
+      if (this.trend === 1) {
+        if (this.pb == null || lk < this.pb) { this.pb = lk; this.pbX = k; this.post = hk; this.postX = k; }
+        else if (hk > this.post!) { this.post = hk; this.postX = k; }
+      } else {
+        if (this.pb == null || hk > this.pb) { this.pb = hk; this.pbX = k; this.post = lk; this.postX = k; }
+        else if (lk < this.post!) { this.post = lk; this.postX = k; }
+      }
+    }
+  }
+
   private reset() {
+    this.idm = this.idmX = null;
     this.retr = null;
     this.idmHit = this.flip = this.valid = this.extSwept = this.protSwept = false;
   }
@@ -61,7 +83,7 @@ class Wave {
     return mode === "flip" ? this.flip : mode === "idm" ? this.idmHit : formOk;
   }
 
-  step(mode: Mode, o: number, h: number, l: number, cl: number, x: number) {
+  step(bars: Bar[], mode: Mode, o: number, h: number, l: number, cl: number, x: number) {
     this.ev = new Set();
     if (this.trend === 0) {                                      // khởi tạo
       this.trend = cl >= o ? 1 : -1;
@@ -76,9 +98,9 @@ class Wave {
           if (this.peakX! > this.extX! && this.peakX! < x) { this.ext = this.peak; this.extX = this.peakX; this.extSwept = false; }
           this.pb = l; this.pbX = x; this.post = h; this.postX = x;
         } else if (this.post != null && h > this.post) { this.post = h; this.postX = x; }
-        if (!this.idmHit && this.pl != null && this.plX! > this.protX! && l < this.pl) {
+        if (!this.idmHit && this.idm != null && l < this.idm) {          // IDM: quét đáy nhịp hồi cuối trước Weak High
           this.idmHit = true;
-          this.lines.push({ k: "IDM", x1: this.plX!, x2: x, y: this.pl, up: false });
+          this.lines.push({ k: "IDM", x1: this.idmX!, x2: x, y: this.idm, up: false });
         }
       }
       const formOk = this.pl != null && this.plX! > this.extX!;
@@ -90,8 +112,7 @@ class Wave {
         this.trend = -1;
         this.prot = this.peak; this.protX = this.peakX;
         this.ext = nlo; this.extX = nlx; this.peak = nlo; this.peakX = nlx;
-        this.pb = nlx < x ? h : null; this.pbX = x;
-        this.post = nlx < x ? l : null; this.postX = x;
+        this.rescanLeg(bars, nlx, x);
         this.reset();
         this.chX = x;
         this.ev.add("chDn");
@@ -104,13 +125,13 @@ class Wave {
         const nx = this.postX;
         this.prot = this.pb; this.protX = this.pbX;
         this.ext = this.post; this.extX = nx; this.peak = this.post; this.peakX = nx;
-        this.pb = nx! < x ? l : null; this.pbX = x;
-        this.post = nx! < x ? h : null; this.postX = x;
+        this.rescanLeg(bars, nx!, x);
         this.reset();
         this.ev.add("bosUp");
         this.lastEv = `BOS ↑ ${f2(lvl)}`;
       } else {
         if (h > this.ext! && !this.valid) {                      // chưa hồi hợp lệ → kéo dài đỉnh
+          if (this.pb != null && this.pbX! > this.protX!) { this.idm = this.pb; this.idmX = this.pbX; }   // đáy hồi bị bỏ lại = IDM của đỉnh mới
           this.ext = h; this.extX = x; this.peak = h; this.peakX = x;
           this.pb = this.post = this.retr = null;
           this.idmHit = this.flip = this.extSwept = false;
@@ -134,9 +155,9 @@ class Wave {
           if (this.peakX! > this.extX! && this.peakX! < x) { this.ext = this.peak; this.extX = this.peakX; this.extSwept = false; }
           this.pb = h; this.pbX = x; this.post = l; this.postX = x;
         } else if (this.post != null && l < this.post) { this.post = l; this.postX = x; }
-        if (!this.idmHit && this.ph != null && this.phX! > this.protX! && h > this.ph) {
+        if (!this.idmHit && this.idm != null && h > this.idm) {          // IDM: quét đỉnh nhịp hồi cuối trước Weak Low
           this.idmHit = true;
-          this.lines.push({ k: "IDM", x1: this.phX!, x2: x, y: this.ph, up: true });
+          this.lines.push({ k: "IDM", x1: this.idmX!, x2: x, y: this.idm, up: true });
         }
       }
       const formOk = this.ph != null && this.phX! > this.extX!;
@@ -148,8 +169,7 @@ class Wave {
         this.trend = 1;
         this.prot = this.peak; this.protX = this.peakX;
         this.ext = nhi; this.extX = nhx; this.peak = nhi; this.peakX = nhx;
-        this.pb = nhx < x ? l : null; this.pbX = x;
-        this.post = nhx < x ? h : null; this.postX = x;
+        this.rescanLeg(bars, nhx, x);
         this.reset();
         this.chX = x;
         this.ev.add("chUp");
@@ -162,13 +182,13 @@ class Wave {
         const nx = this.postX;
         this.prot = this.pb; this.protX = this.pbX;
         this.ext = this.post; this.extX = nx; this.peak = this.post; this.peakX = nx;
-        this.pb = nx! < x ? h : null; this.pbX = x;
-        this.post = nx! < x ? l : null; this.postX = x;
+        this.rescanLeg(bars, nx!, x);
         this.reset();
         this.ev.add("bosDn");
         this.lastEv = `BOS ↓ ${f2(lvl)}`;
       } else {
         if (l < this.ext! && !this.valid) {
+          if (this.pb != null && this.pbX! > this.protX!) { this.idm = this.pb; this.idmX = this.pbX; }   // đỉnh hồi bị bỏ lại = IDM của đáy mới
           this.ext = l; this.extX = x; this.peak = l; this.peakX = x;
           this.pb = this.post = this.retr = null;
           this.idmHit = this.flip = this.extSwept = false;
@@ -248,9 +268,9 @@ export function analyze(bars: Bar[]): WaveResult | null {
     if (ePH[x] != null) { E.ph = ePH[x]; E.phX = x - E_N; }
     if (iPL[x] != null) { I.pl = iPL[x]; I.plX = x - I_N; }
     if (iPH[x] != null) { I.ph = iPH[x]; I.phX = x - I_N; }
-    I.step(I_MODE, b.open, b.high, b.low, b.close, x);                       // 1) nội bộ trước
+    I.step(bars, I_MODE, b.open, b.high, b.low, b.close, x);                       // 1) nội bộ trước
     if ((E.trend === 1 && I.ev.has("chDn")) || (E.trend === -1 && I.ev.has("chUp"))) E.flip = true;   // 2)
-    E.step(E_MODE, b.open, b.high, b.low, b.close, x);                       // 3) sóng chính
+    E.step(bars, E_MODE, b.open, b.high, b.low, b.close, x);                       // 3) sóng chính
     if (E.ev.size) {                                                           // 4) đoạn mới → tính lại nội bộ
       I.clearDraw();
       I.seed(E, bars);
@@ -258,7 +278,7 @@ export function analyze(bars: Bar[]): WaveResult | null {
         if (iPL[xi] != null) { I.pl = iPL[xi]; I.plX = xi - I_N; }
         if (iPH[xi] != null) { I.ph = iPH[xi]; I.phX = xi - I_N; }
         const bi = bars[xi];
-        I.step(I_MODE, bi.open, bi.high, bi.low, bi.close, xi);
+        I.step(bars, I_MODE, bi.open, bi.high, bi.low, bi.close, xi);
       }
       if (I.chX != null && I.chX > E.extX! && I.trend !== E.trend) E.flip = true;
     }
