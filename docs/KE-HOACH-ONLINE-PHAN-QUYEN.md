@@ -1,6 +1,6 @@
 # Kế hoạch: đưa Buồng Lái Vàng lên online + phân quyền theo IB / gói / hạn dùng
 
-> Trạng thái: **BẢN NHÁP chờ anh Thịnh duyệt**. Chưa sửa code. Duyệt xong mới triển khai theo giai đoạn ở mục 9.
+> Trạng thái: **anh Thịnh đã duyệt theo mặc định (16/12/2026)**. Đã làm phần code của giai đoạn 1–4 (xem mục 12). Việc còn lại là cài trên VPS.
 > Ngày viết: 15/12/2026.
 
 ---
@@ -59,7 +59,6 @@ Giữ nguyên các bảng cũ, chỉ **thêm**, không xóa → không mất d�
 | `access_kind` | TEXT, mặc định `''` | `ib` / `manual` / `paid` / `staff` |
 | `access_until` | REAL (giây Unix), NULL | Hạn dùng; NULL với staff = không hết hạn; NULL với khách = chưa được cấp |
 | `renew_requested_at` | REAL, NULL | Khách IB bấm "Xin gia hạn" lúc nào (để admin thấy ở đầu danh sách) |
-| `max_devices` | INTEGER, mặc định 2 | Số thiết bị đăng nhập cùng lúc (chống chia sẻ tài khoản) |
 
 Chuyển dữ liệu cũ (chạy 1 lần): khách `active` hiện tại → `access_kind='ib'`, `access_until = hôm nay + 30 ngày` (cho mọi người 1 tháng đầu, không ai bị đá ra đột ngột). Khách có `vip_expiry` còn hạn → `paid`, `access_until = vip_expiry`. Admin → `staff`.
 
@@ -167,7 +166,7 @@ Hết hạn → màn hình "Hết hạn" chỉ có nút **Gia hạn** (chọn g�
 2. **HTTPS bắt buộc** → cookie đã tự bật `Secure` khi `PUBLIC_URL` là `https://` (có sẵn). Thêm `trust proxy` để lấy đúng IP khách sau Cloudflare.
 3. **Mật khẩu chung `GOLD_WEB_PASS`**: hoặc tắt hẳn trên bản online, hoặc chỉ cho dùng ở đường dẫn riêng được bảo vệ bằng **Cloudflare Access** (chỉ Gmail admin). Đề xuất: tắt, admin dùng Google như mọi người.
 4. **Chống dò / spam**: giới hạn tần suất cho `/api/auth/*` và `/api/vip/*` (Cloudflare Rate Limiting rule miễn phí + giới hạn trong Express).
-5. **Chống chia sẻ tài khoản**: tối đa 2 thiết bị (`max_devices`); đăng nhập thiết bị thứ 3 thì thiết bị cũ nhất bị đăng xuất. Ghi IP/thiết bị vào phiên.
+5. **Chống chia sẻ tài khoản**: tối đa 2 thiết bị (`MAX_DEVICES`); đăng nhập thiết bị thứ 3 thì thiết bị cũ nhất bị đăng xuất. Ghi IP/thiết bị vào phiên.
 6. **Header bảo mật**: `helmet` (CSP cho phép Google Sign-In, chặn nhúng iframe, HSTS).
 7. **Bảo vệ API quản trị**: đã kiểm tra role `admin` ở server; thêm ghi nhật ký mọi thao tác (đã có `admin_log`) và tùy chọn Cloudflare Access cho `/api/admin/*`.
 8. **Bí mật**: `.env` không lên Git (đã có `.gitignore`); đổi mới `D1_WORKER_SECRET`, `TV_WEBHOOK_TOKEN`, `AI_PUSH_KEY` trước khi mở công khai; Worker D1 chỉ nhận request có khóa bí mật.
@@ -296,3 +295,20 @@ Mỗi giai đoạn là 1 PR riêng, có test (`npm run test:auth` mở rộng), 
 1. Trả lời các câu ở mục 8 (hoặc nói "theo mặc định").
 2. Xác nhận tên miền và có quyền vào Cloudflare + Google Cloud Console.
 3. Duyệt PR tài liệu này → em bắt đầu Giai đoạn 1 và 2.
+
+---
+
+## 12. Đã làm (16/12/2026)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Cột `access_kind`, `access_until`, `renew_requested_at`; bảng `access_grants`, `plans`; tự thêm cột cho DB cũ, khách đang dùng được tặng 30 ngày, admin → staff | ✅ |
+| Chặn dashboard khi hết hạn; màn hình "Hết hạn" (xin gia hạn / mua gói); khách chờ duyệt chọn "khách ngoài" → nhắn admin hoặc mua gói | ✅ |
+| Duyệt theo loại (khách IB / khách ngoài, chọn số ngày); tab **Hạn dùng** (lọc, gia hạn hàng loạt, đổi loại, cho hết hạn, lịch sử, đăng xuất thiết bị); tab **Gói** (sửa giá) | ✅ |
+| Xác nhận thanh toán → tự cộng hạn; mã QR VietQR theo số tiền + nội dung (ảnh QR lấy từ img.vietqr.io) | ✅ |
+| Chế độ API KN Portal: tự cấp / tự gia hạn khách IB còn giao dịch; khách mua gói / khách ngoài không bị kiểm tra IB | ✅ |
+| Tin Telegram: khách xin gia hạn, yêu cầu thanh toán, tổng hợp hạn dùng 8h sáng | ✅ |
+| Tối đa 2 thiết bị, header bảo mật, giới hạn tần suất đăng nhập / tạo yêu cầu | ✅ |
+| `deploy\DUA-LEN-ONLINE.bat`: Cloudflare Tunnel, `.env`, tắt mật khẩu chung, đóng cổng | ✅ (chưa chạy trên VPS) |
+| Kiểm tra: `cd server && npm run test:auth` (thêm hơn 40 kiểm tra cho hạn dùng, mua gói, thiết bị, chuyển dữ liệu) | ✅ đạt hết |
+| Đối soát ngân hàng tự động (webhook SePay / Casso) | Chưa làm, tùy chọn |
