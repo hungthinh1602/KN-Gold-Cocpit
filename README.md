@@ -64,6 +64,7 @@ Dữ liệu tài khoản, phiên đăng nhập, VIP, quyền, cấu hình, bản
 - **Hạn dùng 1 tháng** (`access_kind` + `access_until`, lịch sử ở bảng `access_grants`): khách IB (`ib`) được admin duyệt / gia hạn miễn phí, khách ngoài admin cho dùng (`manual`), khách mua gói (`paid`, xác nhận thanh toán là tự cộng ngày), admin (`staff`, không hết hạn). Hết hạn → màn hình "Hết hạn" (xin gia hạn / mua gói). Gia hạn cộng nối tiếp. Quản trị → tab **Hạn dùng** (lọc sắp hết hạn / đã hết hạn / đang xin gia hạn, gia hạn hàng loạt) và tab **Gói** (sửa giá). Kế hoạch đầy đủ: `docs/KE-HOACH-ONLINE-PHAN-QUYEN.md`.
 - Chưa cấu hình D1 → dashboard vẫn chạy chế độ dev. `GOLD_WEB_PASS` (mật khẩu chung) vẫn dùng được như cửa vào dự phòng.
 - Kiểm tra toàn bộ luồng không cần Cloudflare/Google: `cd server && npm run test:auth`.
+- **Chạy thử offline bằng mắt** (Windows): bấm đúp `deploy\CHAY-THU-OFFLINE.bat` → mở http://localhost:8799/auth, đăng nhập bằng các tài khoản demo in ra trong cửa sổ. Dữ liệu giả lưu riêng ở `server\data-demo` (xoá thư mục này để làm lại), không gửi Telegram, không đụng dữ liệu thật (`OFFLINE=1`).
 
 ## Biến môi trường
 

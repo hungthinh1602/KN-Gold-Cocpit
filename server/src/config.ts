@@ -41,7 +41,7 @@ export const config = {
   tvToken: () => process.env.TV_WEBHOOK_TOKEN?.trim() || readEnv("TV_WEBHOOK_TOKEN") || readSecret("tv_webhook_token.txt"),
   aiPushKey: () => process.env.AI_PUSH_KEY?.trim() || readEnv("AI_PUSH_KEY") || readSecret("ai_push_key.txt"),
   /** Bot Telegram (notify/telegram.ts). Không có token/chat → không gửi. */
-  telegramToken: () => process.env.TELEGRAM_BOT_TOKEN?.trim() || readEnv("TELEGRAM_BOT_TOKEN") || readSecret("telegram_bot_token.txt"),
+  telegramToken: () => offline() ? "" : process.env.TELEGRAM_BOT_TOKEN?.trim() || readEnv("TELEGRAM_BOT_TOKEN") || readSecret("telegram_bot_token.txt"),
   telegramChatId: () => process.env.TELEGRAM_CHAT_ID?.trim() || readEnv("TELEGRAM_CHAT_ID"),
   telegramAlertChatId: () => process.env.TELEGRAM_ALERT_CHAT_ID?.trim() || readEnv("TELEGRAM_ALERT_CHAT_ID"),
   telegramSendTest: () => (process.env.TELEGRAM_SEND_TEST?.trim() || readEnv("TELEGRAM_SEND_TEST")) === "1",
@@ -60,13 +60,13 @@ export const config = {
   },
 
   /** Đăng nhập Google: OAuth Client ID (loại "Web application") trên Google Cloud Console. */
-  googleClientId: () => env("GOOGLE_CLIENT_ID"),
+  googleClientId: () => (offline() ? "" : env("GOOGLE_CLIENT_ID")),
   /** Email luôn là admin khi đăng nhập Google (cách nhau dấu phẩy). */
   adminEmails: () => env("ADMIN_EMAILS").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
   /** Cho phép đăng ký bằng tên đăng nhập + mật khẩu (mặc định tắt — chỉ đăng ký bằng Gmail). */
   allowPasswordRegister: () => env("ALLOW_PASSWORD_REGISTER") === "1",
   /** Địa chỉ công khai của web (để gắn link trong tin Telegram), vd https://app.kncoffeetrading.com */
-  publicUrl: () => env("PUBLIC_URL").replace(/\/+$/, ""),
+  publicUrl: () => (offline() ? "" : env("PUBLIC_URL").replace(/\/+$/, "")),
   /** Link Telegram để khách liên hệ admin, vd https://t.me/kncoffee_admin */
   adminTelegramUrl: () => env("ADMIN_TELEGRAM_URL"),
   /** Link mở tài khoản sàn dưới hệ thống KN (nút "Tôi chưa có tài khoản"). */
@@ -108,6 +108,12 @@ export const config = {
     recheckDays: () => Number(env("IB_RECHECK_DAYS") || 7),
   },
 };
+
+/**
+ * OFFLINE=1 (deploy\CHAY-THU-OFFLINE.bat): chạy thử trên máy với dữ liệu giả — không gửi Telegram, không dùng nút Google,
+ * không dùng PUBLIC_URL, kể cả khi file .env có sẵn các giá trị thật.
+ */
+function offline(): boolean { return process.env.OFFLINE === "1"; }
 
 function env(key: string): string {
   return process.env[key]?.trim() || readEnv(key);
