@@ -2,8 +2,10 @@
  * Trang /auth (HTML tĩnh, không cần React):
  *   - chưa đăng nhập  → nút "Đăng nhập bằng Google" + đăng nhập bằng mật khẩu
  *   - phải đổi mật khẩu tạm → form đổi mật khẩu
- *   - chờ duyệt / bị khóa → màn hình chờ, gửi thông tin TK sàn, link mở TK, liên hệ admin Telegram
- *   - đã duyệt → về dashboard
+ *   - chờ duyệt / bị khóa → màn hình chờ, gửi thông tin TK sàn, link mở TK, liên hệ admin Telegram;
+ *     khách ngoài: liên hệ admin hoặc mua gói
+ *   - đã duyệt nhưng hết hạn → màn hình "Hết hạn": khách IB / khách ngoài xin gia hạn, khách mua gói gia hạn bằng thanh toán
+ *   - đã duyệt, còn hạn → về dashboard
  * Lưu ý: script bên dưới cố ý không dùng template literal (trang nằm trong chuỗi TS).
  */
 export const ACCOUNT_PAGE = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -18,7 +20,11 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
 .msg{min-height:20px;margin:12px 0 0;font-size:13px}.err{color:#ff9b9b}.ok{color:#86efac}.remember{display:flex;align-items:center;gap:8px;margin-top:12px;color:#aaa;font-size:13px}.remember input{width:auto}
 .sep{display:flex;align-items:center;gap:10px;margin:18px 0;color:#6b7280;font-size:12px}.sep:before,.sep:after{content:"";flex:1;height:1px;background:#30343c}
 #gbtn{display:flex;justify-content:center;min-height:44px}.box{padding:12px 14px;border-radius:10px;background:#101319;border:1px solid #30343c;margin:12px 0;font-size:14px}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.b-pending{background:#4a3b12;color:#f5d27a}.b-locked{background:#5a2020;color:#ffb4b4}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.b-pending{background:#4a3b12;color:#f5d27a}.b-locked{background:#5a2020;color:#ffb4b4}.b-expired{background:#3b2a4a;color:#e0c3ff}
+.plans{display:grid;gap:8px;margin-top:10px}.plan{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid #373d47;border-radius:10px;background:#101319}
+.plan b{display:block}.plan small{color:#9ca3af}.plan button{background:#e5b53a;color:#111;padding:9px 12px}
+.payinfo{text-align:center}.payinfo img{width:220px;max-width:100%;border-radius:10px;background:#fff;margin:8px auto;display:block}.payinfo code{color:#e5b53a;font-size:15px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;text-align:left;font-size:14px}.kv span{color:#9ca3af}
 .who{display:flex;align-items:center;gap:10px;margin-bottom:14px}.who img{width:38px;height:38px;border-radius:50%}.who small{display:block;color:#9ca3af}
 [hidden]{display:none!important}details summary{cursor:pointer;color:#c7cbd1;font-size:14px;margin-top:6px}
 </style></head><body><main class="card">
@@ -62,7 +68,29 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   </details>
   <p id="m-wait" class="msg" role="status"></p>
   <div class="row"><a id="ib-link" class="btn ghost" target="_blank" rel="noopener" hidden>🏦 Mở tài khoản qua link KN</a><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a></div>
+  <details id="w-outside"><summary>Tôi không mở tài khoản sàn qua link KN</summary>
+    <p class="muted" style="margin:8px 0 0">Bạn có thể nhắn admin để được xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản.</p>
+    <div class="row"><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Nhắn admin</a><button class="ghost" id="w-buy" type="button">💳 Mua gói</button></div>
+  </details>
   <div class="row"><button class="ghost" id="recheck" type="button">↻ Kiểm tra lại</button><button class="ghost logout" type="button">Đăng xuất</button></div>
+</section>
+
+<section id="v-expired" hidden>
+  <div class="who"><img class="avatar" alt="" hidden><div><b class="name"></b><small class="email"></small></div></div>
+  <h2 id="x-title">Tài khoản đã hết hạn</h2><p><span class="badge b-expired" id="x-badge">HẾT HẠN</span></p>
+  <p id="x-text" class="muted"></p>
+  <div id="x-renew-wrap"><button class="primary" id="x-renew" type="button">🔁 Xin gia hạn</button></div>
+  <p id="m-expired" class="msg" role="status"></p>
+  <div class="row"><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a><button class="ghost" id="x-buy" type="button">💳 Mua / gia hạn gói</button></div>
+  <div class="row"><button class="ghost logout" type="button">Đăng xuất</button></div>
+</section>
+
+<section id="v-buy" hidden>
+  <h2>Chọn gói sử dụng</h2><p class="muted">Dùng đầy đủ chức năng Buồng Lái Vàng. Gia hạn sớm được cộng nối tiếp, không mất ngày.</p>
+  <div id="plans" class="plans"></div>
+  <div id="payinfo" class="box payinfo" hidden></div>
+  <p id="m-buy" class="msg" role="status"></p>
+  <div class="row"><button class="ghost" id="buy-back" type="button">← Quay lại</button><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Hỏi admin</a></div>
 </section>
 </main>
 <script>
@@ -70,7 +98,7 @@ var $ = function (s) { return document.querySelector(s); };
 var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 var CFG = {}, ME = null, poll = null;
 
-function show(id) { ["v-loading", "v-login", "v-change", "v-wait"].forEach(function (v) { $("#" + v).hidden = v !== id; }); }
+function show(id) { ["v-loading", "v-login", "v-change", "v-wait", "v-expired", "v-buy"].forEach(function (v) { $("#" + v).hidden = v !== id; }); }
 function say(el, text, ok) { el.textContent = text || ""; el.className = "msg " + (ok ? "ok" : "err"); }
 function api(url, body) {
   return fetch(url, { method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : {}, credentials: "same-origin", body: body ? JSON.stringify(body) : undefined })
@@ -90,13 +118,14 @@ function route(u) {
   if (poll) { clearInterval(poll); poll = null; }
   if (!u) { show("v-login"); initGoogle(); return; }
   fillWho(u);
-  if (u.status === "active" && !u.must_change_password) { location.replace("/"); return; }
+  if (u.status === "active" && !u.must_change_password && u.access_ok) { location.replace("/"); return; }
   if (u.must_change_password) {
     $("#c-title").textContent = "Đặt mật khẩu mới";
     $("#c-hint").textContent = "Bạn đang dùng mật khẩu tạm do admin cấp. Hãy đặt mật khẩu riêng để tiếp tục.";
     $("#c-cur").hidden = true;
     show("v-change"); return;
   }
+  if (u.status === "active") { showExpired(u); return; }
   var locked = u.status === "locked";
   $("#w-title").textContent = locked ? "Tài khoản đang bị khóa" : "Đang chờ xác minh";
   var b = $("#w-badge"); b.textContent = locked ? "ĐÃ KHÓA" : "CHỜ DUYỆT"; b.className = "badge " + (locked ? "b-locked" : "b-pending");
@@ -105,9 +134,96 @@ function route(u) {
     : "Trang này dành cho khách đã mở tài khoản sàn dưới link của KN. Admin đang kiểm tra email của bạn — thường trong giờ làm việc. Trang sẽ tự chuyển khi được duyệt.";
   var c = $("#w-claim");
   if (u.claim_broker || u.claim_account) { c.hidden = false; c.textContent = "Đã gửi: " + (u.claim_broker || "?") + " · TK " + (u.claim_account || "?"); } else c.hidden = true;
+  $("#w-outside").hidden = locked;
   show("v-wait");
-  poll = setInterval(function () { api("/api/auth/me").then(function (d) { if (d.ok && d.user.status === "active") location.replace("/"); }); }, 30000);
+  startPoll();
 }
+
+function startPoll() {
+  if (poll) clearInterval(poll);
+  poll = setInterval(function () { api("/api/auth/me").then(function (d) { if (d.ok && d.user.status === "active" && d.user.access_ok) location.replace("/"); }); }, 30000);
+}
+function vnDate(sec) { return sec ? new Date(sec * 1000).toLocaleDateString("vi-VN") : ""; }
+function money(n) { return new Intl.NumberFormat("vi-VN").format(n) + " đ"; }
+
+function showExpired(u) {
+  var paid = u.access_kind === "paid";
+  var never = !u.access_until;
+  $("#x-title").textContent = never ? "Tài khoản chưa được cấp hạn dùng" : "Tài khoản đã hết hạn";
+  $("#x-badge").textContent = never ? "CHƯA CÓ HẠN" : "HẾT HẠN";
+  var when = never ? "" : "Hạn dùng kết thúc ngày " + vnDate(u.access_until) + ". ";
+  if (paid) $("#x-text").textContent = when + "Gia hạn gói để tiếp tục dùng Buồng Lái Vàng.";
+  else if (u.renew_requested_at) $("#x-text").textContent = when + "Bạn đã gửi yêu cầu gia hạn lúc " + new Date(u.renew_requested_at * 1000).toLocaleString("vi-VN") + ". Admin sẽ duyệt sớm, trang tự chuyển khi xong.";
+  else $("#x-text").textContent = when + (u.access_kind === "ib" ? "Bạn là khách mở tài khoản sàn qua KN: bấm Xin gia hạn để admin duyệt cho dùng tiếp." : "Bấm Xin gia hạn để admin xem xét, hoặc mua gói để dùng ngay.");
+  $("#x-renew-wrap").hidden = paid || !!u.renew_requested_at;
+  $("#x-buy").className = paid ? "btn primary" : "ghost";
+  show("v-expired");
+  startPoll();
+}
+
+$("#x-renew").onclick = function () {
+  say($("#m-expired"), "Đang gửi…", true);
+  api("/api/auth/renew-request", {}).then(function (d) {
+    if (!d.ok) { say($("#m-expired"), d.error || "Không gửi được"); return; }
+    if (d.renewed) { location.replace("/"); return; }
+    say($("#m-expired"), "Đã gửi yêu cầu gia hạn cho admin.", true); route(d.user);
+  });
+};
+
+var backTo = "v-wait";
+function openBuy(from) {
+  backTo = from;
+  $("#payinfo").hidden = true; say($("#m-buy"), "");
+  var box = $("#plans"); box.textContent = "Đang tải…";
+  api("/api/plans").then(function (d) {
+    box.textContent = "";
+    if (!d.plans || !d.plans.length) { box.textContent = "Hiện chưa mở bán gói. Vui lòng nhắn admin."; return; }
+    d.plans.forEach(function (p) {
+      var row = document.createElement("div"); row.className = "plan";
+      var info = document.createElement("div");
+      var b = document.createElement("b"); b.textContent = p.name; info.appendChild(b);
+      var sm = document.createElement("small"); sm.textContent = p.days + " ngày · " + money(p.price_vnd); info.appendChild(sm);
+      var btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Chọn";
+      btn.onclick = function () { buy(p); };
+      row.appendChild(info); row.appendChild(btn); box.appendChild(row);
+    });
+  });
+  show("v-buy");
+}
+function buy(p) {
+  say($("#m-buy"), "Đang tạo yêu cầu…", true);
+  api("/api/vip/submit", { plan: p.code, method: "vietqr" }).then(function (d) {
+    if (!d.ok) { say($("#m-buy"), d.error || "Không tạo được yêu cầu"); return; }
+    var pay = d.pay || {}, box = $("#payinfo"); box.textContent = "";
+    var h = document.createElement("b"); h.textContent = "Chuyển khoản " + money(d.amount_vnd) + " · " + d.plan; box.appendChild(h);
+    if (pay.bank) {
+      var img = document.createElement("img"); img.alt = "Mã VietQR";
+      img.src = "https://img.vietqr.io/image/" + encodeURIComponent(pay.bank.id) + "-" + encodeURIComponent(pay.bank.account) + "-compact2.png?amount=" + d.amount_vnd
+        + "&addInfo=" + encodeURIComponent(d.payment_id) + "&accountName=" + encodeURIComponent(pay.bank.owner || "");
+      box.appendChild(img);
+      var kv = document.createElement("div"); kv.className = "kv";
+      [["Ngân hàng", pay.bank.id], ["Số TK", pay.bank.account], ["Chủ TK", pay.bank.owner || ""], ["Số tiền", money(d.amount_vnd)]].forEach(function (x) {
+        var a = document.createElement("span"); a.textContent = x[0]; var v = document.createElement("b"); v.textContent = x[1]; kv.appendChild(a); kv.appendChild(v);
+      });
+      box.appendChild(kv);
+    } else {
+      var no = document.createElement("p"); no.className = "muted"; no.textContent = "Nhắn admin qua Telegram để nhận thông tin chuyển khoản."; box.appendChild(no);
+    }
+    var memo = document.createElement("p"); memo.appendChild(document.createTextNode("Nội dung chuyển khoản (bắt buộc): "));
+    var c = document.createElement("code"); c.textContent = d.payment_id; memo.appendChild(c); box.appendChild(memo);
+    if (pay.usdt_trc20 || pay.usdt_bep20) {
+      var u = document.createElement("p"); u.className = "muted";
+      u.textContent = "Hoặc USDT" + (pay.usdt_trc20 ? " TRC20: " + pay.usdt_trc20 : "") + (pay.usdt_bep20 ? " · BEP20: " + pay.usdt_bep20 : "") + " (gửi mã giao dịch cho admin).";
+      box.appendChild(u);
+    }
+    box.hidden = false;
+    say($("#m-buy"), "Đã gửi yêu cầu cho admin. Chuyển khoản xong, admin xác nhận là tài khoản tự mở (trang tự chuyển).", true);
+    startPoll();
+  });
+}
+$("#w-buy").onclick = function () { openBuy("v-wait"); };
+$("#x-buy").onclick = function () { openBuy("v-expired"); };
+$("#buy-back").onclick = function () { show(backTo); };
 
 function load() {
   return api("/api/auth/me").then(function (d) { setTelegram(d.admin_telegram_url || CFG.admin_telegram_url); route(d.ok ? d.user : null); });
@@ -169,7 +285,7 @@ $("#f-claim").onsubmit = function (e) {
   say($("#m-wait"), "Đang gửi…", true);
   api("/api/auth/claim", { broker: f.get("broker"), account: f.get("account"), note: f.get("note") }).then(function (d) {
     if (!d.ok) { say($("#m-wait"), d.error || "Không gửi được"); return; }
-    if (d.user.status === "active") { location.replace("/"); return; }
+    if (d.user.status === "active" && d.user.access_ok) { location.replace("/"); return; }
     say($("#m-wait"), "Đã gửi cho admin. Bạn sẽ được duyệt sớm.", true); route(d.user); $("#w-form-wrap").open = false;
   });
 };

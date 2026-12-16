@@ -28,6 +28,8 @@ export function App() {
   // Link từ tin Telegram quản trị: /?page=admin → mở thẳng tab Quản trị
   useEffect(() => {
     const want = new URLSearchParams(location.search).get("page");
+    const view = new URLSearchParams(location.search).get("view");
+    if (want === "admin" && view) sessionStorage.setItem("adminView", view);
     if (want === "admin" || want === "account") { setPage(want); history.replaceState(null, "", location.pathname); }
   }, []);
   const page: Page = stored === "ai" || stored === "stats" || stored === "account" || stored === "admin" ? stored : "macro";
@@ -35,10 +37,11 @@ export function App() {
   const [netErr, setNetErr] = useState(false);
   const [orders, setOrders] = useState<OrdersData | null>(null);
   const [account, setAccount] = useState<{ username: string; role: string } | null>(null);
+  const [daysLeft, setDaysLeft] = useState<number | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "same-origin" }).then(async (r) => r.ok ? r.json() : null)
-      .then((d) => setAccount(d?.ok ? { username: d.username, role: d.role } : null)).catch(() => setAccount(null));
+      .then((d) => { setAccount(d?.ok ? { username: d.username, role: d.role } : null); setDaysLeft(d?.ok ? d.user?.days_left ?? null : null); }).catch(() => setAccount(null));
   }, []);
 
   async function logout() {
@@ -62,6 +65,7 @@ export function App() {
       <Header />
       <SessionBar />
       <NewsCountdown events={macro?.calendar} />
+      {daysLeft != null && daysLeft <= 7 && <button type="button" className="expiry-bar" onClick={() => setPage("account")}>⏳ {t(`Tài khoản còn ${daysLeft} ngày sử dụng — bấm để gia hạn`, `${daysLeft} days of access left — tap to renew`)}</button>}
       <div className="tabs">
         <button type="button" className="tab" aria-pressed={page === "macro"} onClick={() => setPage("macro")}>{t("📊 VĨ MÔ", "📊 MACRO")}</button>
         <button type="button" className="tab" aria-pressed={page === "ai"} onClick={() => setPage("ai")}>{t("🧠 AI PHÂN TÍCH", "🧠 AI ANALYSIS")}</button>

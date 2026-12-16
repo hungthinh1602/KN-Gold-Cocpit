@@ -5,7 +5,12 @@ type Account = { username: string; role: string };
 type Me = {
   username: string; email: string | null; full_name: string; avatar: string; role: string; status: string; vip_tier: string; vip_expiry: number | null;
   has_password: boolean; must_change_password: boolean; google_linked: boolean; ib_broker: string; ib_account: string;
+  access_kind: string; access_until: number | null; access_ok: boolean; days_left: number | null;
 };
+type Plan = { code: string; name: string; days: number; price_vnd: number };
+type PayInfo = { bank: { id: string; account: string; owner: string } | null; usdt_trc20: string | null; usdt_bep20: string | null };
+type Order = { payment_id: string; amount_vnd: number; plan: string; pay: PayInfo };
+export const KIND_LABEL: Record<string, [string, string]> = { ib: ["Khách IB", "IB client"], manual: ["Khách ngoài", "Guest"], paid: ["Mua gói", "Paid plan"], staff: ["Admin", "Staff"], "": ["Chưa phân loại", "Unassigned"] };
 type Payment = { payment_id: string; plan: string; amount_vnd: number; method: string; status: string; created_at: number };
 const money = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " ₫";
 const date = (n: number) => new Date(n * 1000).toLocaleString("vi-VN");
@@ -38,6 +43,8 @@ export function AccountPage({ account, onLogout }: { account: Account | null; on
   const t = useT();
   const [me, setMe] = useState<Me | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const loadMe = () => fetch("/api/auth/me", { credentials: "same-origin" }).then((r) => r.ok ? r.json() : null).then((d) => setMe(d?.user ?? null)).catch(() => undefined);
@@ -45,14 +52,16 @@ export function AccountPage({ account, onLogout }: { account: Account | null; on
     if (!account) return;
     void loadMe();
     fetch("/api/vip/my-payments", { credentials: "same-origin" }).then((r) => r.json()).then((d) => { if (Array.isArray(d.payments)) setPayments(d.payments); }).catch(() => undefined);
+    fetch("/api/plans", { credentials: "same-origin" }).then((r) => r.json()).then((d) => { if (Array.isArray(d.plans)) setPlans(d.plans); }).catch(() => undefined);
   }, [account]);
   async function buy(plan: string, method: string) {
-    setError(""); setNotice("");
+    setError(""); setNotice(""); setOrder(null);
     try {
       const r = await fetch("/api/vip/submit", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ plan, method }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error ?? t("Không gửi được yêu cầu", "Could not send the request"));
-      setNotice(t(`Đã tạo yêu cầu ${data.payment_id} · ${money(data.amount_vnd)}. Trạng thái: chờ xác nhận.`, `Request ${data.payment_id} created · ${money(data.amount_vnd)}. Status: awaiting confirmation.`));
+      setOrder({ payment_id: data.payment_id, amount_vnd: data.amount_vnd, plan: data.plan, pay: data.pay });
+      setNotice(t(`Đã tạo yêu cầu ${data.payment_id} · ${money(data.amount_vnd)}. Admin xác nhận xong là hạn dùng được cộng thêm.`, `Request ${data.payment_id} created · ${money(data.amount_vnd)}. Your access is extended once an admin confirms it.`));
       const p = await fetch("/api/vip/my-payments", { credentials: "same-origin" }).then((x) => x.json()); setPayments(p.payments ?? []);
     } catch (e) { setError((e as Error).message); }
   }
@@ -61,9 +70,21 @@ export function AccountPage({ account, onLogout }: { account: Account | null; on
   {account && me && <div className="account-info">
     <div className="stat-card"><span>{t("Đăng nhập Google", "Google sign-in")}</span><b>{me.google_linked ? t("Đã liên kết", "Linked") : t("Chưa", "No")}</b></div>
     <div className="stat-card"><span>{t("Tài khoản sàn", "Broker account")}</span><b>{me.ib_broker ? `${me.ib_broker}${me.ib_account ? " · " + me.ib_account : ""}` : "—"}</b></div>
-    <div className="stat-card"><span>{t("Gói", "Plan")}</span><b>{me.vip_tier || "free"}{me.vip_expiry ? ` · ${new Date(me.vip_expiry * 1000).toLocaleDateString("vi-VN")}` : ""}</b></div>
+    <div className="stat-card"><span>{t("Hạn dùng", "Access")} · {t(...(KIND_LABEL[me.access_kind] ?? [me.access_kind, me.access_kind]))}</span><b>{me.days_left == null ? (me.access_ok ? t("Không giới hạn", "Unlimited") : "—") : `${new Date((me.access_until ?? 0) * 1000).toLocaleDateString("vi-VN")} · ${t(`còn ${me.days_left} ngày`, `${me.days_left} days left`)}`}</b></div>
   </div>}
   {account && me && <PasswordBox me={me} onDone={() => void loadMe()} />}
-  {account && <><h3>{t("Gói thành viên", "Membership plans")}</h3><div className="plan-grid"><article><b>STARTER · {t("30 ngày", "30 days")}</b><strong>{money(1_200_000)}</strong><button onClick={() => buy("STARTER", "vietqr")}>{t("Yêu cầu VietQR", "Request VietQR")}</button><button className="secondary" onClick={() => buy("STARTER", "TRC20")}>{t("Yêu cầu Crypto", "Request Crypto")}</button></article><article className="featured"><b>PRO TRADER · {t("90 ngày", "90 days")}</b><strong>{money(2_880_000)}</strong><button onClick={() => buy("PRO TRADER", "vietqr")}>{t("Yêu cầu VietQR", "Request VietQR")}</button><button className="secondary" onClick={() => buy("PRO TRADER", "TRC20")}>{t("Yêu cầu Crypto", "Request Crypto")}</button></article><article><b>LIFETIME VIP</b><strong>{money(9_990_000)}</strong><button onClick={() => buy("LIFETIME VIP", "vietqr")}>{t("Yêu cầu VietQR", "Request VietQR")}</button><button className="secondary" onClick={() => buy("LIFETIME VIP", "BEP20")}>{t("Yêu cầu Crypto", "Request Crypto")}</button></article></div><p className="account-msg">{notice || error}</p><h3>{t("Lịch sử thanh toán", "Payment history")}</h3>{payments.length ? <div className="table-wrap"><table><thead><tr><th>{t("Mã giao dịch", "Payment ID")}</th><th>{t("Gói", "Plan")}</th><th>{t("Số tiền", "Amount")}</th><th>{t("Phương thức", "Method")}</th><th>{t("Trạng thái", "Status")}</th><th>{t("Thời gian", "Time")}</th></tr></thead><tbody>{payments.map((p) => <tr key={p.payment_id}><td>{p.payment_id}</td><td>{p.plan}</td><td>{money(p.amount_vnd)}</td><td>{p.method}</td><td>{p.status}</td><td>{date(p.created_at)}</td></tr>)}</tbody></table></div> : <p className="empty-state">{t("Chưa có yêu cầu thanh toán.", "No payment requests yet.")}</p>}</>}
+  {account && me && me.access_kind !== "staff" && me.role !== "admin" && <><h3>{me.access_kind === "paid" ? t("Gia hạn gói", "Renew your plan") : t("Mua gói sử dụng", "Buy a plan")}</h3>
+    {me.access_kind === "ib" && <p className="hint">{t("Khách mở tài khoản sàn qua KN được admin gia hạn miễn phí mỗi tháng. Mua gói chỉ khi bạn muốn dùng ngay mà không chờ duyệt.", "Clients who opened a broker account via KN get free monthly renewals from the admin. Buy a plan only if you don't want to wait.")}</p>}
+    <div className="plan-grid">{plans.map((p, i) => <article key={p.code} className={i === 1 ? "featured" : ""}><b>{p.name} · {p.days} {t("ngày", "days")}</b><strong>{money(p.price_vnd)}</strong><button onClick={() => void buy(p.code, "vietqr")}>{t("Chuyển khoản VietQR", "Pay via VietQR")}</button></article>)}</div>
+    {order && <div className="pay-box">
+      {order.pay?.bank && <img alt="VietQR" src={`https://img.vietqr.io/image/${encodeURIComponent(order.pay.bank.id)}-${encodeURIComponent(order.pay.bank.account)}-compact2.png?amount=${order.amount_vnd}&addInfo=${encodeURIComponent(order.payment_id)}&accountName=${encodeURIComponent(order.pay.bank.owner ?? "")}`} />}
+      <div>{order.pay?.bank ? <p>{order.pay.bank.id} · <b>{order.pay.bank.account}</b> · {order.pay.bank.owner}</p> : <p>{t("Nhắn admin qua Telegram để nhận thông tin chuyển khoản.", "Message the admin on Telegram for transfer details.")}</p>}
+        <p>{t("Số tiền", "Amount")}: <b>{money(order.amount_vnd)}</b></p>
+        <p>{t("Nội dung chuyển khoản (bắt buộc)", "Transfer memo (required)")}: <code>{order.payment_id}</code></p>
+        {(order.pay?.usdt_trc20 || order.pay?.usdt_bep20) && <p className="hint">USDT{order.pay.usdt_trc20 ? ` TRC20: ${order.pay.usdt_trc20}` : ""}{order.pay.usdt_bep20 ? ` · BEP20: ${order.pay.usdt_bep20}` : ""}</p>}
+      </div>
+    </div>}
+    <p className="account-msg">{notice || error}</p></>}
+  {account && <><h3>{t("Lịch sử thanh toán", "Payment history")}</h3>{payments.length ? <div className="table-wrap"><table><thead><tr><th>{t("Mã giao dịch", "Payment ID")}</th><th>{t("Gói", "Plan")}</th><th>{t("Số tiền", "Amount")}</th><th>{t("Phương thức", "Method")}</th><th>{t("Trạng thái", "Status")}</th><th>{t("Thời gian", "Time")}</th></tr></thead><tbody>{payments.map((p) => <tr key={p.payment_id}><td>{p.payment_id}</td><td>{p.plan}</td><td>{money(p.amount_vnd)}</td><td>{p.method}</td><td>{p.status}</td><td>{date(p.created_at)}</td></tr>)}</tbody></table></div> : <p className="empty-state">{t("Chưa có yêu cầu thanh toán.", "No payment requests yet.")}</p>}</>}
   </section>;
 }
