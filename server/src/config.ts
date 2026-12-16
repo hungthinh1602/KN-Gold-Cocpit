@@ -72,6 +72,28 @@ export const config = {
   /** Link mở tài khoản sàn dưới hệ thống KN (nút "Tôi chưa có tài khoản"). */
   ibRegisterUrl: () => env("IB_REGISTER_URL"),
 
+  /** Hạn dùng (access/service.ts). */
+  access: {
+    /** Số ngày mỗi lần cấp / gia hạn. */
+    days: () => Math.max(1, Number(env("ACCESS_DAYS") || 30)),
+    /** Còn ≤ số ngày này → nhắc sắp hết hạn. */
+    warnDays: () => Math.max(1, Number(env("EXPIRY_WARN_DAYS") || 7)),
+    /** Số thiết bị đăng nhập cùng lúc cho mỗi khách (admin không giới hạn). 0 = không giới hạn. */
+    maxDevices: () => Math.max(0, Number(env("MAX_DEVICES") || 2)),
+    /** Giờ VN gửi tin tổng hợp hạn dùng cho admin (-1 = tắt). */
+    digestHour: () => Number(env("DAILY_DIGEST_HOUR") || 8),
+  },
+
+  /** Thông tin nhận tiền hiển thị khi khách mua gói. */
+  pay: {
+    /** Mã ngân hàng theo VietQR (vd VCB, MB, TCB, ACB, BIDV…). */
+    bankId: () => env("PAY_BANK_ID"),
+    bankAccount: () => env("PAY_BANK_ACCOUNT"),
+    bankOwner: () => env("PAY_BANK_OWNER"),
+    usdtTrc20: () => env("PAY_USDT_TRC20"),
+    usdtBep20: () => env("PAY_USDT_BEP20"),
+  },
+
   /** Xác minh khách thuộc hệ thống KN (ib/verifier.ts). */
   ib: {
     /** manual = admin tra tay trên KN Portal rồi duyệt; api = server tự gọi API KN Portal. */

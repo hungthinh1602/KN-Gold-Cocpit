@@ -21,10 +21,23 @@ import { startMacro } from "./macro/service.js";
 import { startOrders, webhookStatus } from "./orders/service.js";
 import { startAiScan } from "./ai/service.js";
 import { startIbRecheck } from "./ib/flow.js";
+import { startAccessDigest } from "./access/service.js";
 
 const app = express();
 app.set("trust proxy", "loopback");                            // sau Caddy / Cloudflare Tunnel chạy cùng máy → lấy đúng IP khách
 app.use(compression());                                        // nén gzip — dữ liệu nến nặng
+app.disable("x-powered-by");
+// Header bảo mật cơ bản. HSTS chỉ bật khi web chạy HTTPS (PUBLIC_URL https://…).
+// COOP same-origin-allow-popups: để cửa sổ "Đăng nhập bằng Google" gửi kết quả về được.
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (config.publicUrl().startsWith("https://")) res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  next();
+});
 
 app.use(webhookRouter);                                        // /webhook (khóa bằng token, trước lớp đăng nhập)
 
@@ -54,6 +67,7 @@ startOrders();
 startAiScan();
 startAlertWatch();
 startIbRecheck();                                              // chỉ chạy khi IB_CHECK_MODE=api
+startAccessDigest();                                           // tin tổng hợp hạn dùng cho admin mỗi sáng
 void db.connect();                                            // kết nối Cloudflare D1 nếu đã cấu hình (tạo bảng nếu chưa có)
 
 // Có mật khẩu (VPS) → mở cho mọi IP; không có (máy dev) → chỉ máy này.

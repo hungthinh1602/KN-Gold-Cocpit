@@ -1,7 +1,7 @@
 /**
  * Khoá web:
- *   - Tài khoản thành viên (Cloudflare D1): chỉ tài khoản "active" và không còn phải đổi mật khẩu tạm mới vào được dashboard.
- *     Tài khoản pending / locked / phải đổi mật khẩu → chuyển về /auth để xem màn hình chờ duyệt / đổi mật khẩu.
+ *   - Tài khoản thành viên (Cloudflare D1): chỉ tài khoản "active", còn hạn dùng và không còn phải đổi mật khẩu tạm mới vào được dashboard.
+ *     Tài khoản pending / locked / hết hạn / phải đổi mật khẩu → chuyển về /auth (màn hình chờ duyệt / hết hạn / đổi mật khẩu).
  *   - Mật khẩu chung (web_password.txt / GOLD_WEB_PASS): cửa vào dự phòng cho admin, cookie nhớ 30 ngày.
  *   - Không có DB lẫn mật khẩu chung → mở tự do (máy dev).
  * Riêng /api/ai* chấp nhận header X-AI-Key (khóa đẩy bài phân tích từ chat).
@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { config } from "../config.js";
-import { db, sessionCookie, type Session } from "../db/store.js";
+import { db, hasAccess, sessionCookie, type Session } from "../db/store.js";
 import { LOGIN_PAGE } from "./loginPage.js";
 import { ACCOUNT_PAGE } from "./accountPage.js";
 
@@ -38,8 +38,8 @@ export async function sessionOf(req: Request): Promise<Session | null> {
   return t ? db.session(t) : null;
 }
 
-/** Phiên đủ điều kiện vào dashboard. */
-export const sessionUsable = (s: Session | null) => Boolean(s && s.status === "active" && !s.must_change_password);
+/** Phiên đủ điều kiện vào dashboard: đã duyệt, không còn mật khẩu tạm, còn hạn dùng. */
+export const sessionUsable = (s: Session | null) => Boolean(s && s.status === "active" && !s.must_change_password && hasAccess(s));
 
 export async function isAuthed(req: Request): Promise<boolean> {
   const pw = config.webPassword();
@@ -58,7 +58,13 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     void sessionOf(req).then((s) => {
       if (req.path.startsWith("/api/")) {
         if (db.configured && !db.ready) return res.status(503).json({ error: db.error });
-        if (s) return res.status(403).json({ error: s.must_change_password ? "Cần đổi mật khẩu trước khi tiếp tục" : s.status === "pending" ? "Tài khoản đang chờ duyệt" : "Tài khoản đã bị khóa", status: s.status, must_change_password: s.must_change_password });
+        if (s) {
+          const expired = s.status === "active" && !s.must_change_password && !hasAccess(s);
+          return res.status(403).json({
+            error: s.must_change_password ? "Cần đổi mật khẩu trước khi tiếp tục" : expired ? "Tài khoản đã hết hạn sử dụng" : s.status === "pending" ? "Tài khoản đang chờ duyệt" : "Tài khoản đã bị khóa",
+            status: s.status, must_change_password: s.must_change_password, expired, access_kind: s.access_kind,
+          });
+        }
         return res.status(401).json({ error: "Chưa đăng nhập" });
       }
       if (s) return res.redirect(302, "/auth");                                      // đã đăng nhập nhưng chưa được vào → màn hình chờ / đổi mật khẩu

@@ -83,8 +83,10 @@ let fail = 0;
 const check = (name: string, ok: boolean, info: unknown = "") => { if (!ok) fail++; console.log(`${ok ? "✅" : "❌"} ${name}${info !== "" ? " — " + (typeof info === "string" ? info : JSON.stringify(info)) : ""}`); };
 const tgSince = (n: number) => telegram.slice(n);
 const sleepTick = () => new Promise((r) => setTimeout(r, 30));
-/** Đợi tới khi có thêm `count` tin Telegram kể từ mốc n (hàng gửi cách nhau ~1,1 giây), tối đa 5 giây. */
-async function waitTg(n: number, count = 1) { for (let i = 0; i < 100 && telegram.length - n < count; i++) await new Promise((r) => setTimeout(r, 50)); }
+/** Đợi tới khi có thêm `count` tin Telegram kể từ mốc n (hàng gửi cách nhau ~1,1 giây), tối đa 15 giây. */
+/** Đợi tới khi có tin chứa `needle` kể từ mốc n (hàng gửi có thể còn tin cũ phía trước), tối đa 20 giây. */
+async function waitTgText(n: number, needle: string) { for (let i = 0; i < 400 && !tgSince(n).some((m) => m.text.includes(needle)); i++) await new Promise((r) => setTimeout(r, 50)); }
+async function waitTg(n: number, count = 1) { for (let i = 0; i < 300 && telegram.length - n < count; i++) await new Promise((r) => setTimeout(r, 50)); }
 
 // 1. Admin qua ADMIN_EMAILS
 const boss = new Client();
@@ -257,6 +259,125 @@ check("verdict: không gọi được API → unknown (không khóa)", verdict({
 const st = await boss.get("/api/admin/stats");
 check("thống kê admin", typeof st.d.users_total === "number" && st.d.users_total >= 8, st.d);
 check("nhật ký admin có ghi", ((await boss.get("/api/admin/logs")).d.logs ?? []).some((l: { action: string }) => l.action === "approve"));
+
+// 17. Hạn dùng: khách IB được duyệt → 30 ngày → hết hạn bị chặn → xin gia hạn → admin gia hạn
+const DAY = 86400;
+const ib = new Client();
+r = await ib.post("/api/auth/google", { credential: googleToken("ib1@gmail.com", { sub: "sub-ib1" }) });
+const ibName = r.d.user.username as string;
+check("khách IB mới → pending, chưa có hạn", r.d.user.status === "pending" && r.d.user.access_ok === false && r.d.user.access_until === null, r.d.user);
+r = await boss.post("/api/admin/users/approve", { username: ibName, kind: "ib", ib_broker: "Exness", ib_account: "555" });
+check("admin duyệt khách IB → trả hạn dùng", r.d.ok && r.d.access_until > Date.now() / 1000 + 29 * DAY, r.d);
+r = await ib.get("/api/auth/me");
+check("khách IB: loại ib, còn 30 ngày", r.d.user.access_kind === "ib" && r.d.user.days_left === 30 && r.d.user.access_ok === true, r.d.user);
+check("khách IB vào được dashboard", (await ib.get("/api/secret")).status === 200);
+await d1.run("UPDATE users SET access_until = ? WHERE username = ?", Date.now() / 1000 - 10, ibName); db.forgetSessions(ibName);
+r = await ib.get("/api/secret");
+check("hết hạn → bị chặn 403 expired (tài khoản vẫn active)", r.status === 403 && r.d.expired === true && r.d.status === "active" && r.d.access_kind === "ib", r.d);
+check("hết hạn → /api/auth/me vẫn xem được, access_ok=false", (await ib.get("/api/auth/me")).d.user.access_ok === false);
+r = await boss.get("/api/users?status=expired");
+check("admin lọc 'đã hết hạn' thấy khách", r.d.users.some((u: { username: string }) => u.username === ibName), r.d.total);
+n = telegram.length;
+r = await ib.post("/api/auth/renew-request");
+await waitTgText(n, "Khách xin gia hạn");
+check("khách IB xin gia hạn → chờ admin + báo Telegram", r.d.ok && r.d.pending === true && tgSince(n).some((m) => m.text.includes("Khách xin gia hạn")), tgSince(n).map((m) => m.text.slice(0, 40)));
+r = await boss.get("/api/users?status=renew");
+check("admin lọc 'đang xin gia hạn' thấy khách", r.d.users.some((u: { username: string }) => u.username === ibName));
+r = await boss.post("/api/admin/access/grant", { usernames: [ibName] });
+check("admin gia hạn → 1 khách", r.d.ok && r.d.renewed === 1, r.d);
+r = await ib.get("/api/auth/me");
+check("sau gia hạn: còn 30 ngày, hết cờ xin gia hạn, vào lại được", r.d.user.days_left === 30 && r.d.user.renew_requested_at === null && (await ib.get("/api/secret")).status === 200, r.d.user);
+await boss.post("/api/admin/access/grant", { usernames: [ibName], days: 30 });
+check("gia hạn sớm cộng nối tiếp → 60 ngày", (await ib.get("/api/auth/me")).d.user.days_left === 60);
+r = await boss.get(`/api/admin/access/history?username=${ibName}`);
+check("lịch sử gia hạn có 3 dòng", r.d.grants?.length === 3, r.d.grants?.length);
+r = await boss.post("/api/admin/access/set", { username: ibName, kind: "ib", until: null });
+check("admin thu hồi hạn → chặn ngay", r.d.ok && (await ib.get("/api/secret")).status === 403);
+await boss.post("/api/admin/access/grant", { usernames: [ibName], days: 30 });
+
+// 18. Khách ngoài mua gói
+const ngoai = new Client();
+r = await ngoai.post("/api/auth/google", { credential: googleToken("ngoai@gmail.com", { sub: "sub-ngoai" }) });
+const ngoaiName = r.d.user.username as string;
+r = await ngoai.get("/api/plans");
+check("khách chờ duyệt xem được gói (1 tháng, 3 tháng)", r.d.plans?.length === 2 && r.d.plans[0].code === "m1" && r.d.plans[0].days === 30, r.d.plans);
+r = await ngoai.post("/api/vip/submit", { plan: "lifetime", method: "vietqr" });
+check("gói không có → lỗi", r.status === 400, r.d);
+n = telegram.length;
+r = await ngoai.post("/api/vip/submit", { plan: "m1", method: "vietqr" });
+await waitTgText(n, "Yêu cầu thanh toán");
+const payId = r.d.payment_id as string;
+check("khách chờ duyệt tạo yêu cầu mua gói 1 tháng + báo admin", r.status === 201 && r.d.amount_vnd === 1200000 && /^KN[0-9A-F]{8}$/.test(payId) && tgSince(n).some((m) => m.text.includes("Yêu cầu thanh toán")), r.d);
+check("chưa xác nhận → vẫn chưa vào được", (await ngoai.get("/api/secret")).status === 403);
+r = await boss.post("/api/vip/update-status", { payment_id: payId, status: "confirmed" });
+r = await ngoai.get("/api/auth/me");
+check("admin xác nhận → khách mở, loại paid, 30 ngày", r.d.user.status === "active" && r.d.user.access_kind === "paid" && r.d.user.days_left === 30, r.d.user);
+check("…và vào được dashboard", (await ngoai.get("/api/secret")).status === 200);
+await boss.post("/api/vip/update-status", { payment_id: payId, status: "confirmed" });
+check("xác nhận lại lần 2 không cộng thêm ngày", (await ngoai.get("/api/auth/me")).d.user.days_left === 30);
+r = await ngoai.post("/api/auth/renew-request");
+check("khách mua gói xin gia hạn → phải thanh toán", r.status === 400 && r.d.code === "need_payment");
+const pay2 = (await ngoai.post("/api/vip/submit", { plan: "m3", method: "vietqr" })).d.payment_id;
+await boss.post("/api/vip/update-status", { payment_id: pay2, status: "confirmed" });
+check("mua gia hạn 3 tháng → cộng nối tiếp 120 ngày", (await ngoai.get("/api/auth/me")).d.user.days_left === 120);
+
+// 19. Khách ngoài admin cho dùng thử
+const free = new Client();
+r = await free.post("/api/auth/google", { credential: googleToken("free@gmail.com", { sub: "sub-free" }) });
+r = await boss.post("/api/admin/users/approve", { username: r.d.user.username, kind: "manual", days: 7 });
+r = await free.get("/api/auth/me");
+check("admin duyệt khách ngoài 7 ngày → manual", r.d.user.access_kind === "manual" && r.d.user.days_left === 7 && (await free.get("/api/secret")).status === 200, r.d.user);
+check("loại khách sai → lỗi", (await boss.post("/api/admin/users/approve", { username: "free", kind: "vip" })).status === 400);
+
+// 20. Gói do admin sửa
+r = await boss.post("/api/admin/plans", { code: "m1", name: "1 tháng", days: 30, price_vnd: 990000 });
+check("admin sửa giá gói", r.d.ok && (await ngoai.get("/api/plans")).d.plans[0].price_vnd === 990000);
+await boss.post("/api/admin/plans", { code: "m3", name: "3 tháng", days: 90, price_vnd: 2880000, active: false });
+check("tắt gói → khách không thấy", (await ngoai.get("/api/plans")).d.plans.length === 1);
+check("khách không sửa được gói", (await ngoai.post("/api/admin/plans", { code: "x", days: 1, price_vnd: 1 })).status === 403);
+
+// 21. Giới hạn 2 thiết bị
+const dev2 = new Client(), dev3 = new Client();
+await dev2.post("/api/auth/google", { credential: googleToken("ib1@gmail.com", { sub: "sub-ib1" }) });
+await dev3.post("/api/auth/google", { credential: googleToken("ib1@gmail.com", { sub: "sub-ib1" }) });
+check("đăng nhập thiết bị thứ 3 → thiết bị cũ nhất bị đăng xuất", (await ib.get("/api/secret")).status === 401 && (await dev2.get("/api/secret")).status === 200 && (await dev3.get("/api/secret")).status === 200);
+check("admin không bị giới hạn thiết bị", (await boss.get("/api/secret")).status === 200);
+await boss.post("/api/admin/users/logout-all", { username: ibName });
+check("admin đăng xuất mọi thiết bị của khách", (await dev2.get("/api/secret")).status === 401 && (await dev3.get("/api/secret")).status === 401);
+
+// 22. Chế độ API: khách IB còn giao dịch xin gia hạn → tự gia hạn; khách mua gói không bị kiểm tra IB
+process.env.IB_CHECK_MODE = "api";
+ibAnswers.set("ib1@gmail.com", { brokers: [{ broker: "Exness", status: "in_kn", last_trade: today }] });
+await d1.run("UPDATE users SET access_until = ? WHERE username = ?", Date.now() / 1000 - 10, ibName); db.forgetSessions(ibName);
+const ibAgain = new Client();
+await ibAgain.post("/api/auth/google", { credential: googleToken("ib1@gmail.com", { sub: "sub-ib1" }) });
+r = await ibAgain.post("/api/auth/renew-request");
+check("API: khách IB còn giao dịch xin gia hạn → gia hạn ngay", r.d.renewed === true && r.d.user.days_left === 30, r.d);
+await d1.run("UPDATE users SET ib_exempt = 1");
+await d1.run("UPDATE users SET ib_exempt = 0, ib_checked_at = 0 WHERE username IN (?, ?)", ngoaiName, ibName);
+await d1.run("UPDATE users SET access_until = ? WHERE username = ?", Date.now() / 1000 + DAY, ibName);
+await recheckOnce();
+check("định kỳ: khách mua gói không bị khóa vì không thuộc KN", (await db.getUser(ngoaiName))?.status === "active");
+check("định kỳ: khách IB còn giao dịch, sắp hết hạn → tự gia hạn", ((await db.getUser(ibName))?.access_until ?? 0) > Date.now() / 1000 + 30 * DAY);
+process.env.IB_CHECK_MODE = "manual";
+
+// 23. Tin tổng hợp + thống kê hạn dùng
+n = telegram.length;
+await d1.run("UPDATE users SET access_until = ? WHERE username = ?", Date.now() / 1000 + 2 * DAY, ngoaiName);
+r = await boss.post("/api/admin/access/digest");
+await waitTgText(n, "Hạn dùng hôm nay");
+check("tin tổng hợp gửi admin có khách sắp hết hạn", r.d.ok && tgSince(n).some((m) => m.text.includes("Hạn dùng hôm nay") && m.text.includes("ngoai@gmail.com")));
+const st2 = (await boss.get("/api/admin/stats")).d;
+check("thống kê hạn dùng", st2.access_expiring >= 1 && st2.access_ok >= 3 && st2.revenue_month === 1200000 + 2880000, st2);
+
+// 24. Chuyển dữ liệu cũ: DB chưa có cột hạn dùng → khách đang hoạt động được tặng 30 ngày, admin thành staff
+await d1.run("DROP INDEX IF EXISTS users_access");
+for (const c of ["access_kind", "access_until", "renew_requested_at"]) await d1.run(`ALTER TABLE users DROP COLUMN ${c}`);
+await (db as unknown as { migrate(): Promise<void> }).migrate();
+db.forgetSessions("boss");
+const mig = await db.findByEmail("import1@gmail.com"), bossU = await db.getUser("boss"), pend = await db.findByEmail("la@gmail.com");
+check("chuyển dữ liệu: khách active → ib 30 ngày", mig?.access_kind === "ib" && Math.round(((mig.access_until ?? 0) - Date.now() / 1000) / DAY) === 30, mig?.access_kind);
+check("chuyển dữ liệu: admin → staff, khách chờ duyệt không được cấp", bossU?.access_kind === "staff" && pend?.access_until == null && (await boss.get("/api/secret")).status === 200);
 
 server.close();
 console.log(fail ? `\n❌ ${fail} lỗi` : "\n✅ Tất cả đều đạt");

@@ -4,9 +4,11 @@
  */
 import { Router, type Request, type Response } from "express";
 import { config } from "../config.js";
-import { db, isEmail, publicUser, sessionCookie, STATUSES, type ImportRow, type Session, type Status } from "../db/store.js";
+import { ACCESS_KINDS, db, isEmail, publicUser, sessionCookie, STATUSES, type AccessKind, type ImportRow, type Session, type Status } from "../db/store.js";
+import { notifyPayment, notifyRenewRequest, sendDigest } from "../access/service.js";
 import { verifyGoogleIdToken } from "../auth/google.js";
 import { review, recheckOnce } from "../ib/flow.js";
+
 import { BROKERS, checkIb, checkLink, verdict } from "../ib/verifier.js";
 
 export const accountRouter = Router();
@@ -41,6 +43,28 @@ async function requireAdmin(req: Request, res: Response) {
   return true;
 }
 const actor = (req: Request) => userOf(req)?.username ?? "admin";
+/** Số thiết bị tối đa: admin không giới hạn. */
+const devicesFor = (role: string) => (role === "admin" ? 0 : config.access.maxDevices());
+
+/** Giới hạn đơn giản theo IP: tối đa `max` lần / `windowMs` cho mỗi nhóm (chống spam đăng nhập / tạo yêu cầu). */
+const hits = new Map<string, { n: number; at: number }>();
+function rateLimited(req: Request, group: string, max: number, windowMs: number) {
+  const key = `${group}|${req.ip}`;
+  const h = hits.get(key);
+  if (!h || Date.now() - h.at > windowMs) { hits.set(key, { n: 1, at: Date.now() }); if (hits.size > 20_000) hits.clear(); return false; }
+  h.n++;
+  return h.n > max;
+}
+
+/** Thông tin nhận tiền (chỉ những gì admin đã cấu hình). */
+function payInfo() {
+  const p = config.pay;
+  return {
+    bank: p.bankId() && p.bankAccount() ? { id: p.bankId(), account: p.bankAccount(), owner: p.bankOwner() } : null,
+    usdt_trc20: p.usdtTrc20() || null, usdt_bep20: p.usdtBep20() || null,
+    admin_telegram_url: config.adminTelegramUrl(),
+  };
+}
 
 /** Chống dò mật khẩu: tối đa 10 lần sai / 15 phút cho mỗi IP + tên đăng nhập. */
 const fails = new Map<string, { n: number; at: number }>();
@@ -63,10 +87,12 @@ accountRouter.get("/api/auth/config", (_req, res) => {
   res.json({
     db: db.configured, google_client_id: config.googleClientId(), allow_register: config.allowPasswordRegister(),
     admin_telegram_url: config.adminTelegramUrl(), ib_register_url: config.ibRegisterUrl(), ib_mode: config.ib.mode(), brokers: BROKERS,
+    access_days: config.access.days(), warn_days: config.access.warnDays(),
   });
 });
 
 accountRouter.post("/api/auth/google", asyncRoute(async (req, res) => {
+  if (rateLimited(req, "google", 30, 10 * 60_000)) { res.status(429).json({ error: "Thử quá nhiều lần. Đợi vài phút rồi thử lại." }); return; }
   const credential = String(req.body?.credential ?? "");
   if (!credential) { res.status(400).json({ error: "Thiếu thông tin đăng nhập Google" }); return; }
   let g;
@@ -78,7 +104,8 @@ accountRouter.post("/api/auth/google", asyncRoute(async (req, res) => {
   let why: "signup" | "login" = "login";
   if (!user) {
     user = await db.createUser({ email: g.email, full_name: g.name, avatar: g.picture, google_sub: g.sub, source: "google",
-      status: isAdminEmail ? "active" : "pending", role: isAdminEmail ? "admin" : "member", ...(isAdminEmail ? { approved_by: "ADMIN_EMAILS", approved_at: Date.now() / 1000 } : {}) });
+      status: isAdminEmail ? "active" : "pending", role: isAdminEmail ? "admin" : "member",
+      ...(isAdminEmail ? { approved_by: "ADMIN_EMAILS", approved_at: Date.now() / 1000, access_kind: "staff" as const } : {}) });
     why = "signup";
   } else {
     if (user.google_sub && user.google_sub !== g.sub) {
@@ -90,12 +117,12 @@ accountRouter.post("/api/auth/google", asyncRoute(async (req, res) => {
     if (!user.google_sub) patch.google_sub = g.sub;
     if (g.picture && user.avatar !== g.picture) patch.avatar = g.picture;
     if (!user.full_name || user.full_name === user.email?.split("@")[0]) { if (g.name) patch.full_name = g.name; }
-    if (isAdminEmail && (user.role !== "admin" || user.status !== "active")) Object.assign(patch, { role: "admin", status: "active", lock_reason: "" });
+    if (isAdminEmail && (user.role !== "admin" || user.status !== "active" || user.access_kind !== "staff")) Object.assign(patch, { role: "admin", status: "active", lock_reason: "", access_kind: "staff" });
     if (Object.keys(patch).length) { await db.patchUser(user.username, patch); user = (await db.getUser(user.username))!; }
   }
   if (user.status === "banned") { res.status(403).json({ error: "Tài khoản đã bị khóa. Liên hệ admin qua Telegram.", code: "banned", admin_telegram_url: config.adminTelegramUrl() }); return; }
   if (user.status !== "active") user = await review(user, why);
-  const { token, ttl } = await db.createSession(user.username, req.body?.remember !== false);
+  const { token, ttl } = await db.createSession(user.username, req.body?.remember !== false, devicesFor(user.role));
   setSession(res, token, ttl);
   res.json({ ok: true, user: publicUser(user) });
 }));
@@ -115,12 +142,13 @@ accountRouter.post("/api/auth/login", asyncRoute(async (req, res) => {
   fails.delete(key);
   let user = result.user;
   if (user.status !== "active") user = await review(user, "login");
-  const { token, ttl } = await db.createSession(user.username, Boolean(req.body?.remember));
+  const { token, ttl } = await db.createSession(user.username, Boolean(req.body?.remember), devicesFor(user.role));
   setSession(res, token, ttl);
   res.json({ ok: true, user: publicUser(user) });
 }));
 
 accountRouter.post("/api/auth/register", asyncRoute(async (req, res) => {
+  if (rateLimited(req, "register", 10, 60 * 60_000)) { res.status(429).json({ error: "Thử quá nhiều lần. Đợi một lúc rồi thử lại." }); return; }
   if (!config.allowPasswordRegister()) { res.status(403).json({ error: "Vui lòng đăng ký bằng Gmail" }); return; }
   const username = String(req.body?.username ?? "").trim();
   const email = String(req.body?.email ?? "").trim();
@@ -178,19 +206,52 @@ accountRouter.post("/api/auth/claim", asyncRoute(async (req, res) => {
   res.json({ ok: true, user: publicUser(updated) });
 }));
 
+/**
+ * Khách đã hết hạn / sắp hết hạn bấm "Xin gia hạn" (khách IB, khách ngoài được duyệt).
+ * Chế độ API: khách IB còn giao dịch → gia hạn ngay. Còn lại → báo admin.
+ */
+accountRouter.post("/api/auth/renew-request", asyncRoute(async (req, res) => {
+  if (!await requireSession(req, res)) return;
+  const u = await db.getUser(userOf(req)!.username);
+  if (!u) { res.status(401).json({ error: "Chưa đăng nhập" }); return; }
+  if (u.status !== "active") { res.status(400).json({ error: "Tài khoản chưa được duyệt" }); return; }
+  if (u.access_kind === "paid") { res.status(400).json({ error: "Gói mua cần thanh toán để gia hạn", code: "need_payment" }); return; }
+  if (u.renew_requested_at && Date.now() / 1000 - u.renew_requested_at < 3600) { res.json({ ok: true, pending: true, user: publicUser(u) }); return; }
+  if (config.ib.mode() === "api" && u.access_kind === "ib" && u.email) {
+    const c = await checkIb(u.email, { broker: u.ib_broker, account: u.ib_account });
+    if (verdict(c) === "ok") {
+      await db.grantAccess(u.username, "ib", config.access.days(), "auto:api", "Khách xin gia hạn · còn giao dịch");
+      await db.log("auto:api", "renew", u.username, c.lastTrade ?? "");
+      res.json({ ok: true, renewed: true, user: publicUser((await db.getUser(u.username))!) });
+      return;
+    }
+  }
+  await db.requestRenew(u.username);
+  const fresh = (await db.getUser(u.username))!;
+  notifyRenewRequest(fresh);
+  res.json({ ok: true, pending: true, user: publicUser(fresh) });
+}));
+
+/** Gói đang bán + thông tin chuyển khoản (khách đã đăng nhập, kể cả đang chờ duyệt / hết hạn). */
+accountRouter.get("/api/plans", asyncRoute(async (req, res) => {
+  if (!await requireSession(req, res)) return;
+  res.json({ plans: await db.plans(), pay: payInfo() });
+}));
+
 accountRouter.get("/api/db/status", asyncRoute(async (_req, res) => { res.json(await db.ping()); }));
 
 // ───────────────────────────── quản trị ─────────────────────────────
 
 accountRouter.get("/api/admin/config", asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
-  res.json({ ib_mode: config.ib.mode(), inactive_days: config.ib.inactiveDays(), recheck_days: config.ib.recheckDays(), brokers: BROKERS, check_url_template: config.ib.checkUrlTemplate() });
+  res.json({ ib_mode: config.ib.mode(), inactive_days: config.ib.inactiveDays(), recheck_days: config.ib.recheckDays(), brokers: BROKERS, check_url_template: config.ib.checkUrlTemplate(),
+    access_days: config.access.days(), warn_days: config.access.warnDays(), max_devices: config.access.maxDevices(), pay: payInfo() });
 }));
 
 accountRouter.get("/api/users", asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
   const page = Number(req.query.page ?? 1), perPage = Number(req.query.per_page ?? 50);
-  const r = await db.users(page, perPage, String(req.query.search ?? ""), String(req.query.vip ?? ""), String(req.query.status ?? ""));
+  const r = await db.users(page, perPage, String(req.query.search ?? ""), String(req.query.vip ?? ""), String(req.query.status ?? ""), String(req.query.kind ?? ""), config.access.warnDays());
   res.json({ ...r, users: r.users.map((u) => ({ ...u, check_link: u.email ? checkLink(u.email) : "" })) });
 }));
 
@@ -214,7 +275,7 @@ accountRouter.post("/api/users/status", asyncRoute(async (req, res) => {
   const reason = String(req.body?.reason ?? "").trim().slice(0, 300);
   if (!username || !STATUSES.includes(status as Status)) { res.status(400).json({ error: "Tham số không hợp lệ" }); return; }
   if (username === actor(req) && status !== "active") { res.status(400).json({ error: "Không tự khóa chính mình" }); return; }
-  const ok = await db.updateStatus(username, status as Status, reason || (status === "locked" ? "Admin khóa" : ""), actor(req));
+  const ok = await db.updateStatus(username, status as Status, reason || (status === "locked" ? "Admin khóa" : ""), actor(req), config.access.days());
   if (!ok) { res.status(404).json({ error: "Không tìm thấy tài khoản" }); return; }
   await db.log(actor(req), `status:${status}`, username, reason);
   res.json({ ok });
@@ -226,6 +287,10 @@ accountRouter.post("/api/admin/users/approve", asyncRoute(async (req, res) => {
   const username = String(req.body?.username ?? "").trim();
   const user = username ? await db.getUser(username) : null;
   if (!user) { res.status(404).json({ error: "Không tìm thấy tài khoản" }); return; }
+  const kind = String(req.body?.kind ?? "ib") as AccessKind;
+  if (kind !== "ib" && kind !== "manual") { res.status(400).json({ error: "Loại khách phải là ib hoặc manual" }); return; }
+  const days = Math.floor(Number(req.body?.days ?? config.access.days()));
+  if (!(days >= 1 && days <= 3650)) { res.status(400).json({ error: "Số ngày 1–3650" }); return; }
   const broker = String(req.body?.ib_broker ?? user.claim_broker ?? "").trim();
   const account = String(req.body?.ib_account ?? user.claim_account ?? "").trim();
   await db.patchUser(user.username, {
@@ -234,8 +299,9 @@ accountRouter.post("/api/admin/users/approve", asyncRoute(async (req, res) => {
     ...(req.body?.ib_staff ? { ib_staff: String(req.body.ib_staff).trim() } : {}),
     ...(req.body?.note ? { admin_note: String(req.body.note).slice(0, 500) } : {}),
   });
-  await db.log(actor(req), "approve", user.username, `${broker} ${account}`.trim());
-  res.json({ ok: true });
+  const g = await db.grantAccess(user.username, kind, days, `admin:${actor(req)}`, kind === "ib" ? `Duyệt khách IB ${broker} ${account}`.trim() : "Duyệt khách ngoài");
+  await db.log(actor(req), "approve", user.username, `${kind} ${days}d ${broker} ${account}`.trim());
+  res.json({ ok: true, access_until: g?.until ?? null });
 }));
 
 /** Từ chối: khóa với lý do (khách vẫn thấy lý do và có thể gửi lại thông tin TK sàn). */
@@ -282,7 +348,7 @@ accountRouter.post("/api/admin/import", asyncRoute(async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? (req.body.rows as ImportRow[]) : null;
   if (!rows || !rows.length) { res.status(400).json({ error: "Không có dòng nào" }); return; }
   if (rows.length > 5000) { res.status(400).json({ error: "Tối đa 5000 dòng mỗi lần" }); return; }
-  const r = await db.importUsers(rows, actor(req));
+  const r = await db.importUsers(rows, actor(req), config.access.days());
   await db.log(actor(req), "import", "", `thêm ${r.added}, cập nhật ${r.updated}, bỏ qua ${r.skipped}`);
   res.json({ ok: true, ...r });
 }));
@@ -304,7 +370,78 @@ accountRouter.post("/api/users/delete", asyncRoute(async (req, res) => {
 
 accountRouter.get("/api/admin/stats", asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
-  res.json(await db.stats());
+  res.json(await db.stats(config.access.warnDays()));
+}));
+
+// ───────────────────────────── hạn dùng (admin) ─────────────────────────────
+
+/** Gia hạn 1 hoặc nhiều khách: { usernames: [...], days?, kind?, note? }. kind trống → giữ loại hiện tại (chưa có → ib). */
+accountRouter.post("/api/admin/access/grant", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const names = (Array.isArray(req.body?.usernames) ? req.body.usernames : [req.body?.username]).map((x: unknown) => String(x ?? "").trim()).filter(Boolean) as string[];
+  if (!names.length || names.length > 500) { res.status(400).json({ error: "Chọn 1–500 tài khoản" }); return; }
+  const days = Math.floor(Number(req.body?.days ?? config.access.days()));
+  if (!(days >= 1 && days <= 3650)) { res.status(400).json({ error: "Số ngày 1–3650" }); return; }
+  const want = String(req.body?.kind ?? "");
+  if (want && !["ib", "manual", "paid"].includes(want)) { res.status(400).json({ error: "Loại khách không hợp lệ" }); return; }
+  const note = String(req.body?.note ?? "").slice(0, 300);
+  const done: { username: string; until: number }[] = [];
+  for (const name of names) {
+    const u = await db.getUser(name);
+    if (!u) continue;
+    const kind = (want || (u.access_kind && u.access_kind !== "staff" ? u.access_kind : "ib")) as "ib" | "manual" | "paid";
+    const g = await db.grantAccess(u.username, kind, days, `admin:${actor(req)}`, note || "Gia hạn");
+    if (g) done.push({ username: g.username, until: g.until });
+  }
+  await db.log(actor(req), "renew", done.map((d) => d.username).join(",").slice(0, 900), `${days}d${want ? " " + want : ""}`);
+  res.json({ ok: true, renewed: done.length, results: done });
+}));
+
+/** Sửa tay: { username, kind, until } — until là giây Unix hoặc null (thu hồi quyền ngay với khách). */
+accountRouter.post("/api/admin/access/set", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const username = String(req.body?.username ?? "").trim();
+  const kind = String(req.body?.kind ?? "") as AccessKind | "";
+  if (kind && !ACCESS_KINDS.includes(kind as AccessKind)) { res.status(400).json({ error: "Loại khách không hợp lệ" }); return; }
+  const until = req.body?.until == null || req.body.until === "" ? null : Number(req.body.until);
+  if (until != null && !Number.isFinite(until)) { res.status(400).json({ error: "Hạn không hợp lệ" }); return; }
+  if (username === actor(req) && kind !== "staff") { res.status(400).json({ error: "Không tự đổi loại của chính mình" }); return; }
+  const ok = await db.setAccess(username, kind, until, actor(req), String(req.body?.note ?? ""));
+  if (!ok) { res.status(404).json({ error: "Không tìm thấy tài khoản" }); return; }
+  await db.log(actor(req), "access_set", username, `${kind} ${until ?? "null"}`);
+  res.json({ ok: true });
+}));
+
+accountRouter.get("/api/admin/access/history", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  res.json({ grants: await db.grantsFor(String(req.query.username ?? "").trim()) });
+}));
+
+accountRouter.post("/api/admin/access/digest", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  res.json({ ok: await sendDigest(true) });
+}));
+
+accountRouter.post("/api/admin/users/logout-all", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const username = String(req.body?.username ?? "").trim();
+  if (!username) { res.status(400).json({ error: "Thiếu username" }); return; }
+  await db.logoutAll(username);
+  await db.log(actor(req), "logout_all", username);
+  res.json({ ok: true });
+}));
+
+accountRouter.get("/api/admin/plans", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  res.json({ plans: await db.plans(true) });
+}));
+accountRouter.post("/api/admin/plans", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  try {
+    const code = await db.savePlan(req.body ?? {});
+    await db.log(actor(req), "plan", code, JSON.stringify(req.body ?? {}).slice(0, 300));
+    res.json({ ok: true, code });
+  } catch (e) { res.status(400).json({ error: (e as Error).message }); }
 }));
 
 accountRouter.get("/api/permissions", asyncRoute(async (req, res) => {
@@ -341,16 +478,23 @@ accountRouter.post("/api/ib-configs", asyncRoute(async (req, res) => {
 
 // ───────────────────────────── VIP ─────────────────────────────
 
+/** Khách (đang chờ duyệt, đang dùng hoặc đã hết hạn) tạo yêu cầu mua / gia hạn gói. Khách bị khóa thì không. */
 accountRouter.post("/api/vip/submit", asyncRoute(async (req, res) => {
-  if (!await requireActive(req, res)) return;
+  if (!await requireSession(req, res)) return;
   const user = userOf(req)!;
+  if (user.status === "locked") { res.status(403).json({ error: "Tài khoản đang bị khóa. Liên hệ admin." }); return; }
+  if (rateLimited(req, "pay", 10, 60 * 60_000)) { res.status(429).json({ error: "Tạo quá nhiều yêu cầu. Đợi một lúc rồi thử lại." }); return; }
   const method = String(req.body?.method ?? "vietqr");
-  const payment = await db.submitPayment(user.username, String(req.body?.plan ?? ""), method, String(req.body?.tx_hash ?? ""));
-  res.status(201).json({ ok: true, payment_id: payment.payment_id, amount_vnd: payment.amount_vnd, message: "Đã ghi nhận yêu cầu. Quản trị viên sẽ xác nhận sau khi đối soát." });
+  let payment;
+  try { payment = await db.submitPayment(user.username, String(req.body?.plan ?? ""), method, String(req.body?.tx_hash ?? "")); }
+  catch (e) { res.status(400).json({ error: (e as Error).message }); return; }
+  notifyPayment(await db.getUser(user.username), payment);
+  res.status(201).json({ ok: true, payment_id: payment.payment_id, amount_vnd: payment.amount_vnd, days: payment.days, plan: payment.tier, method, pay: payInfo(),
+    message: "Đã ghi nhận yêu cầu. Chuyển khoản đúng số tiền và nội dung, admin xác nhận xong là tài khoản được mở / gia hạn." });
 }));
 
 accountRouter.get("/api/vip/my-payments", asyncRoute(async (req, res) => {
-  if (!await requireActive(req, res)) return;
+  if (!await requireSession(req, res)) return;
   res.json({ payments: await db.paymentsFor(userOf(req)!.username) });
 }));
 
@@ -363,7 +507,7 @@ accountRouter.post("/api/vip/update-status", asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
   const paymentId = String(req.body?.payment_id ?? "").trim(), status = String(req.body?.status ?? "");
   if (!paymentId || !["pending", "confirmed", "rejected"].includes(status)) { res.status(400).json({ error: "Tham số không hợp lệ" }); return; }
-  const ok = await db.updatePayment(paymentId, status, String(req.body?.note ?? "").slice(0, 500));
+  const ok = await db.updatePayment(paymentId, status, String(req.body?.note ?? "").slice(0, 500), actor(req));
   if (!ok) { res.status(404).json({ error: "Không tìm thấy giao dịch" }); return; }
   await db.log(actor(req), `payment:${status}`, paymentId);
   res.json({ ok });

@@ -35,6 +35,9 @@ export const SCHEMA: string[] = [
   approved_by TEXT NOT NULL DEFAULT '',
   approved_at REAL,
   last_login_at REAL,
+  access_kind TEXT NOT NULL DEFAULT '',
+  access_until REAL,
+  renew_requested_at REAL,
   extra TEXT NOT NULL DEFAULT '{}',
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
@@ -117,6 +120,47 @@ export const SCHEMA: string[] = [
   detail TEXT NOT NULL DEFAULT ''
 )`,
   `CREATE INDEX IF NOT EXISTS admin_log_ts ON admin_log(ts)`,
+
+  // Lịch sử cấp / gia hạn quyền dùng (mỗi lần duyệt, gia hạn, xác nhận thanh toán = 1 dòng).
+  `CREATE TABLE IF NOT EXISTS access_grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL COLLATE NOCASE,
+  kind TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  from_ts REAL NOT NULL,
+  until_ts REAL NOT NULL,
+  source TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS access_grants_user ON access_grants(username)`,
+
+  // Gói bán cho khách ngoài — admin sửa trong trang Quản trị.
+  `CREATE TABLE IF NOT EXISTS plans (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  price_vnd INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  updated_at REAL
+)`,
+  `INSERT OR IGNORE INTO plans (code, name, days, price_vnd, active, sort) VALUES ('m1', 'Buồng Lái 1 tháng', 30, 1200000, 1, 1), ('m3', 'Buồng Lái 3 tháng', 90, 2880000, 1, 2)`,
 ];
 
-export const schemaSql = () => SCHEMA.map((s) => s.trim() + ";").join("\n\n") + "\n";
+/**
+ * Cột thêm sau khi bảng đã có dữ liệu (SQLite không có ADD COLUMN IF NOT EXISTS → server tự dò bằng PRAGMA table_info).
+ * Bảng mới tạo đã có sẵn các cột này trong CREATE TABLE ở trên.
+ */
+export const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
+  { table: "users", column: "access_kind", ddl: "ALTER TABLE users ADD COLUMN access_kind TEXT NOT NULL DEFAULT ''" },
+  { table: "users", column: "access_until", ddl: "ALTER TABLE users ADD COLUMN access_until REAL" },
+  { table: "users", column: "renew_requested_at", ddl: "ALTER TABLE users ADD COLUMN renew_requested_at REAL" },
+];
+
+/** Index chạy sau khi đã chắc chắn có cột. */
+export const POST_MIGRATION: string[] = [
+  `CREATE INDEX IF NOT EXISTS users_access ON users(access_until)`,
+];
+
+export const schemaSql = () => [...SCHEMA, ...POST_MIGRATION].map((s) => s.trim() + ";").join("\n\n") + "\n";
