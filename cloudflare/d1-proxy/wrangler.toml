@@ -1,0 +1,10 @@
+name = "kn-d1-proxy"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Tạo DB:  npx wrangler d1 create kn-gold
+# rồi dán database_id nhận được vào dòng dưới.
+[[d1_databases]]
+binding = "DB"
+database_name = "kn-gold"
+database_id = "DIEN_DATABASE_ID_VAO_DAY"

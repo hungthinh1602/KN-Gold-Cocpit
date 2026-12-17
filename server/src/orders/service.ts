@@ -9,7 +9,10 @@ import { avgEntry, mt5BarMfe, orderEvent, orderStep } from "./engine.js";
 import { mt5Sync, type Mt5Status } from "./mt5sync.js";
 import { knRank, parseKn, parseSignal, type KnEvent, type KnMessage } from "./parse.js";
 import { PIP_SIZE, type Order } from "./types.js";
-import { mongo } from "../db/mongo.js";
+import { signalStats, type StatsOptions } from "./stats.js";
+import { db } from "../db/store.js";
+import { startTgFeed, type TgSignal } from "./tgfeed.js";
+import { notifyOrders, primeOrderNotify, telegramStatus } from "../notify/telegram.js";
 
 const FILE = "orders.json";
 const POLL_MS = 2000;
@@ -20,9 +23,12 @@ const orders: Order[] = readJson<Order[]>(FILE, []);
 const mt5Status: Mt5Status = { ok: false, login: null, server: "", company: "", tick: null, off: null, err: null };
 export const webhookStatus: { port80: string | null; last: unknown; err: string | null } = { port80: null, last: null, err: null };
 
+primeOrderNotify(orders);                 // lệnh cũ trong file → không gửi lại lên Telegram
+
 const save = () => {
+  notifyOrders(orders);                   // sự kiện mới → Telegram
   writeJson(FILE, orders);
-  if (mongo.configured) void mongo.ordersSave(orders as unknown as Record<string, unknown>[]).catch((e) => console.warn(`[mongo] order sync: ${(e as Error).message}`));
+  if (db.configured) void db.ordersSave(orders as unknown as Record<string, unknown>[]).catch((e) => console.warn(`[d1] order sync: ${(e as Error).message}`));
 };
 const isActive = (o: Order) => o.state === "pending" || o.state === "open";
 
@@ -191,6 +197,32 @@ export function addSignal(raw: string, opts: { test?: boolean } = {}): string {
   return `đã nhận lệnh ${o.id}`;
 }
 
+/**
+ * Tín hiệu đọc từ kênh Telegram (orders/tgfeed.ts) → Lệnh Live. Theo dõi bằng nến M1 như lệnh TradingView thường.
+ * "NOW" = vào ngay tại giá trong tin. Cùng uid (tin gửi lại) → bỏ qua. Không đẩy ngược lên Telegram (tránh lặp tin trong kênh).
+ */
+export function addTgSignal(s: TgSignal, meta: { uid: string; ts: number; raw: string; test?: boolean }): string {
+  const dup = orders.find((o) => o.uid === meta.uid);
+  if (dup) return `đã có lệnh ${dup.id} (tin gửi lại — bỏ qua)`;
+  const label = s.kind === "NOW" ? "Market" : s.kind === "LIMIT" ? `${s.side === "BUY" ? "Buy" : "Sell"} Limit` : `${s.side === "BUY" ? "Buy" : "Sell"} Stop`;
+  const o: Order = {
+    id: `${vnStamp()}-${orders.length % 1000}`, src: "tg", kind: label, indi: `MT5${s.seq ? ` #${s.seq}` : ""}`, side: s.side, tf: "", symbol: s.symbol, test: !!meta.test,
+    entries: [s.entry], filled: [false], sl: s.sl, tps: s.tps, pip: PIP_SIZE, uid: meta.uid,
+    recv_ts: meta.ts, raw: meta.raw.slice(0, 1000), state: "pending", fill_bar_t: null, last_t: null,
+    tp_hit: 0, pip50: false, pip100: false, mfe: 0, mae: 0, cur_pip: null, result: null, close_pip: null,
+    events: [], status: "", status_text: "",
+  };
+  orderEvent(o, "NEW", s.kind === "NOW" ? "Lệnh thị trường (theo tin kênh)" : "⏳ Chờ khớp Entry");
+  if (s.kind === "NOW") {
+    o.filled = [true];
+    o.state = "open";
+    orderEvent(o, "ENTRY1", `🎯 Khớp giá thị trường ${f2(s.entry)}`, s.entry);
+  }
+  orders.push(o);
+  save();
+  return `đã nhận lệnh ${o.id} (${label} ${s.symbol} ${f2(s.entry)})`;
+}
+
 /** Soi nến M1 cho các lệnh đang chờ/chạy (KHÔNG gồm lệnh theo tin TradingView — lệnh đó chỉ đổi theo tin). */
 async function ordersTick(): Promise<boolean> {
   const active = orders.filter((o) => isActive(o) && o.feed !== "tv");
@@ -250,6 +282,7 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`quá ${ms / 1000}s không phản hồi`)), ms))]);
 
 export function startOrders() {
+  startTgFeed((s, meta) => addTgSignal(s, meta));          // đọc kênh Telegram khi admin đã bật (Quản trị → Kết nối MT5)
   let lastSave = 0;
   const run = async () => {
     try {
@@ -270,16 +303,17 @@ export function startOrders() {
     setTimeout(run, POLL_MS);                              // chạy tuần tự, không chồng vòng
   };
   const bootstrap = async () => {
-    if (!mongo.configured) { run(); return; }
+    if (!db.configured) { run(); return; }
     try {
-      const stored = await mongo.ordersLoad();
+      const stored = await db.ordersLoad();
       if (stored.length) {
         orders.splice(0, orders.length, ...(stored as unknown as Order[]));
+        primeOrderNotify(orders);
         writeJson(FILE, orders);
       } else if (orders.length) {
-        await mongo.ordersSave(orders as unknown as Record<string, unknown>[]);
+        await db.ordersSave(orders as unknown as Record<string, unknown>[]);
       }
-    } catch (e) { console.warn(`[mongo] order restore: ${(e as Error).message}`); }
+    } catch (e) { console.warn(`[d1] order restore: ${(e as Error).message}`); }
     run();
   };
   void bootstrap();
@@ -289,7 +323,7 @@ export function startOrders() {
 export function ordersPayload() {
   return {
     orders: orders.slice(-500).map((o) => ({ ...o, raw: null })),
-    now: Date.now() / 1000, webhook: webhookStatus, pip: PIP_SIZE, mt5: { ...mt5Status },
+    now: Date.now() / 1000, webhook: webhookStatus, pip: PIP_SIZE, mt5: { ...mt5Status }, telegram: { ...telegramStatus },
   };
 }
 
@@ -314,8 +348,11 @@ export function clearTestOrders() {
   orders.length = 0;
   orders.push(...keep);
   save();
-  if (mongo.configured) void mongo.ordersDeleteTest().catch((e) => console.warn(`[mongo] delete test orders: ${(e as Error).message}`));
+  if (db.configured) void db.ordersDeleteTest().catch((e) => console.warn(`[d1] delete test orders: ${(e as Error).message}`));
 }
 
 /** Lệnh đã đóng (thắng/thua) của tín hiệu TradingView, không gồm lệnh test và lệnh MT5 cá nhân — cho trang giới thiệu công khai. */
 export const publicClosedOrders = () => orders.filter((o) => !o.test && o.src !== "mt5" && (o.result === "win" || o.result === "loss"));
+
+/** Thống kê hiệu suất tín hiệu trên TOÀN BỘ lịch sử lệnh (không giới hạn 500 lệnh như /api/orders). */
+export const ordersStats = (opts: StatsOptions) => signalStats(orders, opts);

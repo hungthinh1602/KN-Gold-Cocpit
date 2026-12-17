@@ -31,6 +31,7 @@ export function OrderCard({ o, selected, onClick, onNoteSaved }: { o: Order; sel
           {o.tf ? ` · ${o.tf}` : ""}
           {o.test && <span className="lo-tag">test</span>}
           {tv && <span className="lo-tag tv">#{o.uid?.split("|").pop() ?? "TV"}</span>}
+          {o.src === "tg" && <span className="lo-tag mt5">{o.kind}</span>}
           {o.src === "mt5" && <span className="lo-tag mt5">#{o.ticket}{o.volume ? ` · ${o.volume} lot` : ""}</span>}
         </span>
       </div>

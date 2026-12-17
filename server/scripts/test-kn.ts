@@ -7,9 +7,9 @@ import os from "node:os";
 import path from "node:path";
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "kn-test-"));   // lưu orders.json vào thư mục tạm
-// TUYỆT ĐỐI không đụng Mongo thật (.env gốc có MONGODB_URI): tắt hẳn đồng bộ Mongo trong bài test
-const { mongo } = await import("../src/db/mongo.js");
-Object.defineProperty(mongo, "configured", { get: () => false });
+// TUYỆT ĐỐI không đụng DB thật (.env gốc có thể có D1_MODE): tắt hẳn đồng bộ DB trong bài test
+const { db } = await import("../src/db/store.js");
+Object.defineProperty(db, "configured", { get: () => false });
 const { addSignal, ordersPayload } = await import("../src/orders/service.js");
 const { parseKn } = await import("../src/orders/parse.js");
 

@@ -1,0 +1,12 @@
+{
+  "name": "kn-d1-proxy",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "schema": "wrangler d1 execute kn-gold --remote --file=schema.sql",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

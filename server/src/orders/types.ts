@@ -13,7 +13,7 @@ export interface OrderEvent {
 
 export interface Order {
   id: string;
-  src?: "mt5";                       // không có = lệnh TradingView
+  src?: "mt5" | "tg";                // mt5 = lệnh đặt trên tài khoản MT5 · tg = tín hiệu đọc từ kênh Telegram · không có = lệnh TradingView
   ticket?: number;                   // lệnh MT5
   kind?: string;                     // "Buy Limit"…
   volume?: number;
