@@ -69,7 +69,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   <p id="m-wait" class="msg" role="status"></p>
   <div class="row"><a id="ib-link" class="btn ghost" target="_blank" rel="noopener" hidden>🏦 Mở tài khoản qua link KN</a><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a></div>
   <details id="w-outside"><summary>Tôi không mở tài khoản sàn qua link KN</summary>
-    <p class="muted" style="margin:8px 0 0">Bạn có thể nhắn admin để được xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản.</p>
+    <p id="w-outside-text" class="muted" style="margin:8px 0 0"></p>
     <div class="row"><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Nhắn admin</a><button class="ghost" id="w-buy" type="button">💳 Mua gói</button></div>
   </details>
   <div class="row"><button class="ghost" id="recheck" type="button">↻ Kiểm tra lại</button><button class="ghost logout" type="button">Đăng xuất</button></div>
@@ -135,6 +135,10 @@ function route(u) {
   var c = $("#w-claim");
   if (u.claim_broker || u.claim_account) { c.hidden = false; c.textContent = "Đã gửi: " + (u.claim_broker || "?") + " · TK " + (u.claim_account || "?"); } else c.hidden = true;
   $("#w-outside").hidden = locked;
+  $("#w-buy").hidden = !CFG.payments;
+  $("#w-outside-text").textContent = CFG.payments
+    ? "Bạn có thể nhắn admin để được xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản."
+    : "Nhắn admin qua Telegram để được mở tài khoản. Admin duyệt xong là trang tự chuyển vào.";
   show("v-wait");
   startPoll();
 }
@@ -147,16 +151,17 @@ function vnDate(sec) { return sec ? new Date(sec * 1000).toLocaleDateString("vi-
 function money(n) { return new Intl.NumberFormat("vi-VN").format(n) + " đ"; }
 
 function showExpired(u) {
-  var paid = u.access_kind === "paid";
+  var paid = u.access_kind === "paid" && !!CFG.payments;
   var never = !u.access_until;
   $("#x-title").textContent = never ? "Tài khoản chưa được cấp hạn dùng" : "Tài khoản đã hết hạn";
   $("#x-badge").textContent = never ? "CHƯA CÓ HẠN" : "HẾT HẠN";
   var when = never ? "" : "Hạn dùng kết thúc ngày " + vnDate(u.access_until) + ". ";
   if (paid) $("#x-text").textContent = when + "Gia hạn gói để tiếp tục dùng Buồng Lái Vàng.";
   else if (u.renew_requested_at) $("#x-text").textContent = when + "Bạn đã gửi yêu cầu gia hạn lúc " + new Date(u.renew_requested_at * 1000).toLocaleString("vi-VN") + ". Admin sẽ duyệt sớm, trang tự chuyển khi xong.";
-  else $("#x-text").textContent = when + (u.access_kind === "ib" ? "Bạn là khách mở tài khoản sàn qua KN: bấm Xin gia hạn để admin duyệt cho dùng tiếp." : "Bấm Xin gia hạn để admin xem xét, hoặc mua gói để dùng ngay.");
+  else $("#x-text").textContent = when + (u.access_kind === "ib" ? "Bạn là khách mở tài khoản sàn qua KN: bấm Xin gia hạn để admin duyệt cho dùng tiếp." : CFG.payments ? "Bấm Xin gia hạn để admin xem xét, hoặc mua gói để dùng ngay." : "Bấm Xin gia hạn để admin duyệt cho dùng tiếp.");
   $("#x-renew-wrap").hidden = paid || !!u.renew_requested_at;
   $("#x-buy").className = paid ? "btn primary" : "ghost";
+  $("#x-buy").hidden = !CFG.payments;
   show("v-expired");
   startPoll();
 }

@@ -86,6 +86,8 @@ export const config = {
 
   /** Thông tin nhận tiền hiển thị khi khách mua gói. */
   pay: {
+    /** PAYMENTS_ENABLED=1 → bật mua gói / thanh toán. Mặc định tắt (đang miễn phí, khách ngoài liên hệ admin để được duyệt). */
+    enabled: () => env("PAYMENTS_ENABLED") === "1",
     /** Mã ngân hàng theo VietQR (vd VCB, MB, TCB, ACB, BIDV…). */
     bankId: () => env("PAY_BANK_ID"),
     bankAccount: () => env("PAY_BANK_ACCOUNT"),

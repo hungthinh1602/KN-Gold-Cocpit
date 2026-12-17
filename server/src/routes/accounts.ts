@@ -87,7 +87,7 @@ accountRouter.get("/api/auth/config", (_req, res) => {
   res.json({
     db: db.configured, google_client_id: config.googleClientId(), allow_register: config.allowPasswordRegister(),
     admin_telegram_url: config.adminTelegramUrl(), ib_register_url: config.ibRegisterUrl(), ib_mode: config.ib.mode(), brokers: BROKERS,
-    access_days: config.access.days(), warn_days: config.access.warnDays(),
+    access_days: config.access.days(), warn_days: config.access.warnDays(), payments: config.pay.enabled(),
   });
 });
 
@@ -215,7 +215,7 @@ accountRouter.post("/api/auth/renew-request", asyncRoute(async (req, res) => {
   const u = await db.getUser(userOf(req)!.username);
   if (!u) { res.status(401).json({ error: "Chưa đăng nhập" }); return; }
   if (u.status !== "active") { res.status(400).json({ error: "Tài khoản chưa được duyệt" }); return; }
-  if (u.access_kind === "paid") { res.status(400).json({ error: "Gói mua cần thanh toán để gia hạn", code: "need_payment" }); return; }
+  if (u.access_kind === "paid" && config.pay.enabled()) { res.status(400).json({ error: "Gói mua cần thanh toán để gia hạn", code: "need_payment" }); return; }
   if (u.renew_requested_at && Date.now() / 1000 - u.renew_requested_at < 3600) { res.json({ ok: true, pending: true, user: publicUser(u) }); return; }
   if (config.ib.mode() === "api" && u.access_kind === "ib" && u.email) {
     const c = await checkIb(u.email, { broker: u.ib_broker, account: u.ib_account });
@@ -235,7 +235,8 @@ accountRouter.post("/api/auth/renew-request", asyncRoute(async (req, res) => {
 /** Gói đang bán + thông tin chuyển khoản (khách đã đăng nhập, kể cả đang chờ duyệt / hết hạn). */
 accountRouter.get("/api/plans", asyncRoute(async (req, res) => {
   if (!await requireSession(req, res)) return;
-  res.json({ plans: await db.plans(), pay: payInfo() });
+  if (!config.pay.enabled()) { res.json({ plans: [], pay: null, payments: false }); return; }
+  res.json({ plans: await db.plans(), pay: payInfo(), payments: true });
 }));
 
 accountRouter.get("/api/db/status", asyncRoute(async (_req, res) => { res.json(await db.ping()); }));
@@ -245,7 +246,7 @@ accountRouter.get("/api/db/status", asyncRoute(async (_req, res) => { res.json(a
 accountRouter.get("/api/admin/config", asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
   res.json({ ib_mode: config.ib.mode(), inactive_days: config.ib.inactiveDays(), recheck_days: config.ib.recheckDays(), brokers: BROKERS, check_url_template: config.ib.checkUrlTemplate(),
-    access_days: config.access.days(), warn_days: config.access.warnDays(), max_devices: config.access.maxDevices(), pay: payInfo() });
+    access_days: config.access.days(), warn_days: config.access.warnDays(), max_devices: config.access.maxDevices(), pay: payInfo(), payments: config.pay.enabled() });
 }));
 
 accountRouter.get("/api/users", asyncRoute(async (req, res) => {
@@ -482,6 +483,7 @@ accountRouter.post("/api/ib-configs", asyncRoute(async (req, res) => {
 accountRouter.post("/api/vip/submit", asyncRoute(async (req, res) => {
   if (!await requireSession(req, res)) return;
   const user = userOf(req)!;
+  if (!config.pay.enabled()) { res.status(403).json({ error: "Hiện chưa mở bán gói. Vui lòng liên hệ admin.", code: "payments_off" }); return; }
   if (user.status === "locked") { res.status(403).json({ error: "Tài khoản đang bị khóa. Liên hệ admin." }); return; }
   if (rateLimited(req, "pay", 10, 60 * 60_000)) { res.status(429).json({ error: "Tạo quá nhiều yêu cầu. Đợi một lúc rồi thử lại." }); return; }
   const method = String(req.body?.method ?? "vietqr");

@@ -73,7 +73,7 @@ export function AccountPage({ account, onLogout }: { account: Account | null; on
     <div className="stat-card"><span>{t("Hạn dùng", "Access")} · {t(...(KIND_LABEL[me.access_kind] ?? [me.access_kind, me.access_kind]))}</span><b>{me.days_left == null ? (me.access_ok ? t("Không giới hạn", "Unlimited") : "—") : `${new Date((me.access_until ?? 0) * 1000).toLocaleDateString("vi-VN")} · ${t(`còn ${me.days_left} ngày`, `${me.days_left} days left`)}`}</b></div>
   </div>}
   {account && me && <PasswordBox me={me} onDone={() => void loadMe()} />}
-  {account && me && me.access_kind !== "staff" && me.role !== "admin" && <><h3>{me.access_kind === "paid" ? t("Gia hạn gói", "Renew your plan") : t("Mua gói sử dụng", "Buy a plan")}</h3>
+  {account && me && me.access_kind !== "staff" && me.role !== "admin" && plans.length > 0 && <><h3>{me.access_kind === "paid" ? t("Gia hạn gói", "Renew your plan") : t("Mua gói sử dụng", "Buy a plan")}</h3>
     {me.access_kind === "ib" && <p className="hint">{t("Khách mở tài khoản sàn qua KN được admin gia hạn miễn phí mỗi tháng. Mua gói chỉ khi bạn muốn dùng ngay mà không chờ duyệt.", "Clients who opened a broker account via KN get free monthly renewals from the admin. Buy a plan only if you don't want to wait.")}</p>}
     <div className="plan-grid">{plans.map((p, i) => <article key={p.code} className={i === 1 ? "featured" : ""}><b>{p.name} · {p.days} {t("ngày", "days")}</b><strong>{money(p.price_vnd)}</strong><button onClick={() => void buy(p.code, "vietqr")}>{t("Chuyển khoản VietQR", "Pay via VietQR")}</button></article>)}</div>
     {order && <div className="pay-box">
@@ -85,6 +85,6 @@ export function AccountPage({ account, onLogout }: { account: Account | null; on
       </div>
     </div>}
     <p className="account-msg">{notice || error}</p></>}
-  {account && <><h3>{t("Lịch sử thanh toán", "Payment history")}</h3>{payments.length ? <div className="table-wrap"><table><thead><tr><th>{t("Mã giao dịch", "Payment ID")}</th><th>{t("Gói", "Plan")}</th><th>{t("Số tiền", "Amount")}</th><th>{t("Phương thức", "Method")}</th><th>{t("Trạng thái", "Status")}</th><th>{t("Thời gian", "Time")}</th></tr></thead><tbody>{payments.map((p) => <tr key={p.payment_id}><td>{p.payment_id}</td><td>{p.plan}</td><td>{money(p.amount_vnd)}</td><td>{p.method}</td><td>{p.status}</td><td>{date(p.created_at)}</td></tr>)}</tbody></table></div> : <p className="empty-state">{t("Chưa có yêu cầu thanh toán.", "No payment requests yet.")}</p>}</>}
+  {account && payments.length > 0 && <><h3>{t("Lịch sử thanh toán", "Payment history")}</h3>{payments.length ? <div className="table-wrap"><table><thead><tr><th>{t("Mã giao dịch", "Payment ID")}</th><th>{t("Gói", "Plan")}</th><th>{t("Số tiền", "Amount")}</th><th>{t("Phương thức", "Method")}</th><th>{t("Trạng thái", "Status")}</th><th>{t("Thời gian", "Time")}</th></tr></thead><tbody>{payments.map((p) => <tr key={p.payment_id}><td>{p.payment_id}</td><td>{p.plan}</td><td>{money(p.amount_vnd)}</td><td>{p.method}</td><td>{p.status}</td><td>{date(p.created_at)}</td></tr>)}</tbody></table></div> : <p className="empty-state">{t("Chưa có yêu cầu thanh toán.", "No payment requests yet.")}</p>}</>}
   </section>;
 }

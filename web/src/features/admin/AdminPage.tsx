@@ -114,7 +114,7 @@ function ImportTab({ onDone }: { onDone: () => void }) {
   </div>;
 }
 
-function AccessTab({ initial, onError }: { initial: string; onError: (m: string) => void }) {
+function AccessTab({ initial, onError, payOn }: { initial: string; onError: (m: string) => void; payOn: boolean }) {
   const t = useT();
   const [filter, setFilter] = useState(initial || "expiring");
   const [kind, setKind] = useState("");
@@ -169,7 +169,7 @@ function AccessTab({ initial, onError }: { initial: string; onError: (m: string)
         <option value="all">{t("Tất cả khách đang mở", "All active")}</option>
       </select>
       <select value={kind} onChange={(e) => setKind(e.target.value)}>
-        <option value="">{t("Mọi loại khách", "All types")}</option><option value="ib">{t("Khách IB", "IB clients")}</option><option value="manual">{t("Khách ngoài", "Guests")}</option><option value="paid">{t("Mua gói", "Paid")}</option>
+        <option value="">{t("Mọi loại khách", "All types")}</option><option value="ib">{t("Khách IB", "IB clients")}</option><option value="manual">{t("Khách ngoài", "Guests")}</option>{payOn && <option value="paid">{t("Mua gói", "Paid")}</option>}
       </select>
       <span className="hint">{t("Gia hạn thêm", "Extend by")}</span>
       <input type="number" min={1} max={3650} value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 70 }} />
@@ -185,7 +185,7 @@ function AccessTab({ initial, onError }: { initial: string; onError: (m: string)
     <tbody>{rows.map((u) => <tr key={u.username}>
       <td><input type="checkbox" checked={sel.has(u.username)} onChange={() => toggle(u.username)} /></td>
       <td><Who u={u} />{u.renew_requested_at && <small>🔁 {t("Xin gia hạn", "Asked to renew")} {date(u.renew_requested_at)}</small>}</td>
-      <td><select value={u.access_kind ?? ""} onChange={(e) => void changeKind(u, e.target.value)}><option value="ib">{t("Khách IB", "IB client")}</option><option value="manual">{t("Khách ngoài", "Guest")}</option><option value="paid">{t("Mua gói", "Paid")}</option>{!u.access_kind && <option value="">—</option>}</select></td>
+      <td><select value={u.access_kind ?? ""} onChange={(e) => void changeKind(u, e.target.value)}><option value="ib">{t("Khách IB", "IB client")}</option><option value="manual">{t("Khách ngoài", "Guest")}</option>{(payOn || u.access_kind === "paid") && <option value="paid">{t("Mua gói", "Paid")}</option>}{!u.access_kind && <option value="">—</option>}</select></td>
       <td><Left u={u} /></td>
       <td>{u.ib_broker ? `${u.ib_broker} · ${u.ib_account || "?"}` : "—"}{u.ib_last_trade && <small>{t("GD cuối", "Last trade")} {u.ib_last_trade}</small>}</td>
       <td><div className="row-actions">
@@ -245,6 +245,8 @@ export function AdminPage() {
   const [pending, setPending] = useState<User[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]); const [logs, setLogs] = useState<Log[]>([]);
   const [stats, setStats] = useState<Stats>({});
+  const [payOn, setPayOn] = useState(false);
+  useEffect(() => { get<{ payments?: boolean }>("/api/admin/config").then((c) => setPayOn(Boolean(c.payments))).catch(() => undefined); }, []);
   const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
   const [error, setError] = useState(""); const [note, setNote] = useState("");
   const [temp, setTemp] = useState<{ login: string; password: string } | null>(null);
@@ -294,8 +296,8 @@ export function AdminPage() {
       [t("Đã hết hạn", "Expired"), stats.access_expired, "access"],
       [t("Xin gia hạn", "Renewal requests"), stats.renew_requests, "access"],
       [t("Chờ duyệt", "Pending"), stats.users_pending, "pending"],
-      [t("Chờ xác nhận thanh toán", "Payments to confirm"), stats.vip_pending, "payments"],
-      [t("Doanh thu tháng này", "Revenue this month"), stats.revenue_month != null ? money(stats.revenue_month) : undefined, "payments"],
+      ...(payOn ? [[t("Chờ xác nhận thanh toán", "Payments to confirm"), stats.vip_pending, "payments"],
+        [t("Doanh thu tháng này", "Revenue this month"), stats.revenue_month != null ? money(stats.revenue_month) : undefined, "payments"]] : []),
       [t("Tổng thành viên", "Members"), stats.users_total, "users"],
     ] as [string, number | string | undefined, Tab][]).map(([label, value, go]) => <button type="button" className="stat-card" key={label} onClick={() => setTab(go)}><span>{label}</span><b>{value ?? "—"}</b></button>)}</div>
     {temp && <div className="temp-box"><b>🔑 {t("Mật khẩu tạm — chỉ hiện một lần, gửi cho khách qua Telegram", "Temporary password — shown once, send it via Telegram")}</b><pre>{tempText}</pre><div className="row-actions"><button onClick={() => void navigator.clipboard.writeText(tempText)}>{t("Sao chép tin nhắn", "Copy message")}</button><button className="danger" onClick={() => setTemp(null)}>{t("Đóng", "Close")}</button></div></div>}
@@ -304,8 +306,8 @@ export function AdminPage() {
       <button aria-pressed={tab === "access"} onClick={() => setTab("access")}>{t("Hạn dùng", "Access")}{stats.renew_requests ? ` (${stats.renew_requests})` : ""}</button>
       <button aria-pressed={tab === "users"} onClick={() => setTab("users")}>{t("Thành viên", "Members")}</button>
       <button aria-pressed={tab === "import"} onClick={() => setTab("import")}>{t("Nhập danh sách", "Import")}</button>
-      <button aria-pressed={tab === "payments"} onClick={() => setTab("payments")}>{t("Thanh toán", "Payments")}{stats.vip_pending ? ` (${stats.vip_pending})` : ""}</button>
-      <button aria-pressed={tab === "plans"} onClick={() => setTab("plans")}>{t("Gói", "Plans")}</button>
+      {payOn && <button aria-pressed={tab === "payments"} onClick={() => setTab("payments")}>{t("Thanh toán", "Payments")}{stats.vip_pending ? ` (${stats.vip_pending})` : ""}</button>}
+      {payOn && <button aria-pressed={tab === "plans"} onClick={() => setTab("plans")}>{t("Gói", "Plans")}</button>}
       <button aria-pressed={tab === "logs"} onClick={() => setTab("logs")}>{t("Nhật ký", "Log")}</button>
     </div>{tab === "users" && <form onSubmit={(e) => { e.preventDefault(); void refresh(); }}><select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">{t("Mọi trạng thái", "All statuses")}</option><option value="active">{t("Hoạt động", "Active")}</option><option value="pending">{t("Chờ duyệt", "Pending")}</option><option value="locked">{t("Đã khóa", "Locked")}</option><option value="banned">{t("Cấm", "Banned")}</option><option value="no_password">{t("Chưa có mật khẩu", "No password")}</option></select><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Tìm tên, email, SĐT, số TK...", "Search name, email, phone, account...")}/><button>{t("Tìm", "Search")}</button></form>}</div>
 
@@ -326,7 +328,7 @@ export function AdminPage() {
 
     {tab === "import" && <ImportTab onDone={() => void refresh()} />}
 
-    {tab === "access" && <AccessTab initial={initialView === "renew" ? "renew" : ""} onError={setError} />}
+    {tab === "access" && <AccessTab initial={initialView === "renew" ? "renew" : ""} onError={setError} payOn={payOn} />}
 
     {tab === "plans" && <PlansTab onError={setError} />}
 

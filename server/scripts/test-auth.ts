@@ -15,7 +15,7 @@ Object.assign(process.env, {
   GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com", ADMIN_EMAILS: "boss@gmail.com",
   TELEGRAM_BOT_TOKEN: "123:abc", TELEGRAM_ADMIN_CHAT_ID: "-1001", TELEGRAM_CHAT_ID: "-1002",
   ADMIN_TELEGRAM_URL: "https://t.me/kn_admin", PUBLIC_URL: "https://app.kncoffeetrading.com",
-  IB_CHECK_MODE: "manual", IB_CHECK_API_URL: "https://portal.test/api/check", IB_CHECK_API_KEY: "k", IB_INACTIVE_DAYS: "60",
+  IB_CHECK_MODE: "manual", PAYMENTS_ENABLED: "1", IB_CHECK_API_URL: "https://portal.test/api/check", IB_CHECK_API_KEY: "k", IB_INACTIVE_DAYS: "60",
   GOLD_WEB_PASS: "", MONGODB_URI: "",
 });
 
@@ -320,6 +320,15 @@ check("khách mua gói xin gia hạn → phải thanh toán", r.status === 400 &
 const pay2 = (await ngoai.post("/api/vip/submit", { plan: "m3", method: "vietqr" })).d.payment_id;
 await boss.post("/api/vip/update-status", { payment_id: pay2, status: "confirmed" });
 check("mua gia hạn 3 tháng → cộng nối tiếp 120 ngày", (await ngoai.get("/api/auth/me")).d.user.days_left === 120);
+
+// 18b. Tắt thanh toán (mặc định): không thấy gói, không tạo được yêu cầu
+process.env.PAYMENTS_ENABLED = "0";
+r = await ngoai.get("/api/plans");
+check("tắt thanh toán → không có gói", r.d.payments === false && r.d.plans.length === 0, r.d);
+r = await ngoai.post("/api/vip/submit", { plan: "m1", method: "vietqr" });
+check("tắt thanh toán → không tạo được yêu cầu", r.status === 403 && r.d.code === "payments_off", r.d);
+check("tắt thanh toán → /api/auth/config báo payments=false", (await ngoai.get("/api/auth/config")).d.payments === false);
+process.env.PAYMENTS_ENABLED = "1";
 
 // 19. Khách ngoài admin cho dùng thử
 const free = new Client();
