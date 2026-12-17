@@ -64,7 +64,7 @@ export const config = {
   /** Email luôn là admin khi đăng nhập Google (cách nhau dấu phẩy). */
   adminEmails: () => env("ADMIN_EMAILS").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
   /** Cho phép đăng ký bằng tên đăng nhập + mật khẩu (mặc định tắt — chỉ đăng ký bằng Gmail). */
-  allowPasswordRegister: () => env("ALLOW_PASSWORD_REGISTER") === "1",
+  allowPasswordRegister: () => offline() || env("ALLOW_PASSWORD_REGISTER") === "1",
   /** Địa chỉ công khai của web (để gắn link trong tin Telegram), vd https://app.kncoffeetrading.com */
   publicUrl: () => (offline() ? "" : env("PUBLIC_URL").replace(/\/+$/, "")),
   /** Link Telegram để khách liên hệ admin, vd https://t.me/kncoffee_admin */

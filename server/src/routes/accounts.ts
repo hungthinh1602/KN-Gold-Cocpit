@@ -152,18 +152,18 @@ accountRouter.post("/api/auth/login", asyncRoute(async (req, res) => {
 accountRouter.post("/api/auth/register", asyncRoute(async (req, res) => {
   if (rateLimited(req, "register", 10, 60 * 60_000)) { res.status(429).json({ error: "Thử quá nhiều lần. Đợi một lúc rồi thử lại." }); return; }
   if (!config.allowPasswordRegister()) { res.status(403).json({ error: "Vui lòng đăng ký bằng Gmail" }); return; }
-  const username = String(req.body?.username ?? "").trim();
   const email = String(req.body?.email ?? "").trim();
   const password = String(req.body?.password ?? "");
-  const fullName = String(req.body?.full_name ?? username).trim();
-  if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username) || !isEmail(email) || password.length < 8) {
-    res.status(400).json({ error: "Tên đăng nhập 3–32 ký tự, email hợp lệ và mật khẩu tối thiểu 8 ký tự." }); return;
-  }
+  if (!isEmail(email) || password.length < 8) { res.status(400).json({ error: "Email hợp lệ và mật khẩu tối thiểu 8 ký tự." }); return; }
+  let username = String(req.body?.username ?? "").trim();
+  if (username && !/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) { res.status(400).json({ error: "Tên đăng nhập 3–32 ký tự (chữ, số, . _ -)" }); return; }
+  if (!username) username = await db.uniqueUsername(email.toLowerCase());          // không nhập → lấy từ phần trước @ của email
+  const fullName = String(req.body?.full_name ?? "").trim() || username;
   const result = await db.register(username, email, password, fullName);
-  if (result.conflict) { res.status(409).json({ error: "Tên đăng nhập hoặc email đã được sử dụng" }); return; }
+  if (result.conflict) { res.status(409).json({ error: "Email này đã đăng ký. Hãy đăng nhập (hoặc nhắn admin nếu quên mật khẩu)." }); return; }
   const user = await db.getUser(username);
   if (user) await review(user, "signup");
-  res.status(201).json({ ok: true, message: "Đăng ký thành công — tài khoản đang chờ xác minh" });
+  res.status(201).json({ ok: true, username, message: "Đăng ký thành công — tài khoản đang chờ xác minh" });
 }));
 
 accountRouter.post("/api/auth/logout", asyncRoute(async (req, res) => {

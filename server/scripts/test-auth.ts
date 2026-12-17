@@ -330,6 +330,22 @@ check("tắt thanh toán → không tạo được yêu cầu", r.status === 403
 check("tắt thanh toán → /api/auth/config báo payments=false", (await ngoai.get("/api/auth/config")).d.payments === false);
 process.env.PAYMENTS_ENABLED = "1";
 
+// 18c. Đăng ký bằng email + mật khẩu (chỉ khi ALLOW_PASSWORD_REGISTER=1)
+r = await new Client().post("/api/auth/register", { email: "dk1@gmail.com", password: "MatKhau#2026", full_name: "Đăng Ký Một" });
+check("tắt đăng ký mật khẩu (mặc định) → từ chối", r.status === 403, r.d);
+process.env.ALLOW_PASSWORD_REGISTER = "1";
+check("bật → /api/auth/config báo allow_register", (await new Client().get("/api/auth/config")).d.allow_register === true);
+r = await new Client().post("/api/auth/register", { email: "dk1@gmail.com", password: "ngan", full_name: "x" });
+check("mật khẩu ngắn → lỗi", r.status === 400);
+r = await new Client().post("/api/auth/register", { email: "dk1@gmail.com", password: "MatKhau#2026", full_name: "Đăng Ký Một" });
+check("đăng ký bằng email + họ tên + mật khẩu (tự đặt tên đăng nhập)", r.status === 201 && r.d.username === "dk1", r.d);
+r = await new Client().post("/api/auth/register", { email: "DK1@gmail.com", password: "MatKhau#2026" });
+check("email trùng → 409", r.status === 409);
+const dk = new Client();
+r = await dk.post("/api/auth/login", { login: "dk1@gmail.com", password: "MatKhau#2026" });
+check("đăng nhập được, trạng thái chờ duyệt, chưa vào dashboard", r.d.ok && r.d.user.status === "pending" && r.d.user.full_name === "Đăng Ký Một" && (await dk.get("/api/secret")).status === 403, r.d.user?.status);
+delete process.env.ALLOW_PASSWORD_REGISTER;
+
 // 19. Khách ngoài admin cho dùng thử
 const free = new Client();
 r = await free.post("/api/auth/google", { credential: googleToken("free@gmail.com", { sub: "sub-free" }) });

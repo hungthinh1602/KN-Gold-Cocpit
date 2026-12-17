@@ -42,6 +42,17 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   <div id="nopw" class="box" hidden><b>Tài khoản chưa có mật khẩu.</b><br>Bấm "Đăng nhập bằng Google" ở trên nếu email là Gmail, hoặc nhắn admin để được cấp mật khẩu.
     <div class="row"><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin Telegram</a></div></div>
   <p id="m-login" class="msg" role="status"></p>
+  <div id="reg-wrap" hidden>
+    <div class="sep">chưa có tài khoản?</div>
+    <details id="reg-d"><summary>Đăng ký tài khoản mới</summary>
+      <form id="f-reg"><label>Họ tên</label><input name="full_name" maxlength="80" required autocomplete="name">
+        <label>Email</label><input name="email" type="email" required autocomplete="email">
+        <label>Mật khẩu (ít nhất 8 ký tự)</label><input name="password" type="password" minlength="8" required autocomplete="new-password">
+        <button class="primary">Đăng ký</button></form>
+      <p class="muted" style="margin:8px 0 0">Đăng ký xong tài khoản ở trạng thái chờ duyệt: khách đã mở tài khoản sàn qua link KN gửi thông tin sàn, khách ngoài gửi thông tin liên hệ để admin duyệt.</p>
+      <p id="m-reg" class="msg" role="status"></p>
+    </details>
+  </div>
 </section>
 
 <section id="v-change" hidden>
@@ -275,6 +286,18 @@ $("#f-login").onsubmit = function (e) {
   });
 };
 
+$("#f-reg").onsubmit = function (e) {
+  e.preventDefault();
+  var f = new FormData(e.target);
+  say($("#m-reg"), "Đang đăng ký…", true);
+  api("/api/auth/register", { email: f.get("email"), full_name: f.get("full_name"), password: f.get("password") }).then(function (d) {
+    if (!d.ok) { say($("#m-reg"), d.error || "Không đăng ký được"); return; }
+    return api("/api/auth/login", { login: f.get("email"), password: f.get("password"), remember: true }).then(function (l) {
+      if (!l.ok) { say($("#m-reg"), "Đã đăng ký. Hãy đăng nhập ở trên."); $("#reg-d").open = false; return; }
+      route(l.user);
+    });
+  });
+};
 $("#f-change").onsubmit = function (e) {
   e.preventDefault();
   var f = new FormData(e.target);
@@ -318,6 +341,7 @@ api("/api/auth/config").then(function (cfg) {
   (CFG.brokers || []).forEach(function (b) { var o = document.createElement("option"); o.value = b; o.textContent = b; $("#broker").appendChild(o); });
   if (CFG.ib_register_url) { $("#ib-link").href = CFG.ib_register_url; $("#ib-link").hidden = false; }
   setTelegram(CFG.admin_telegram_url);
+  $("#reg-wrap").hidden = !CFG.allow_register;
   if (!CFG.db) { show("v-login"); $("#gwrap").hidden = true; say($("#m-login"), "Chưa cấu hình cơ sở dữ liệu (D1) — chỉ dùng được mật khẩu chung."); return; }
   load();
 });
