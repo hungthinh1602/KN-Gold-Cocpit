@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS users (
   approved_by TEXT NOT NULL DEFAULT '',
   approved_at REAL,
   last_login_at REAL,
+  access_kind TEXT NOT NULL DEFAULT '',
+  access_until REAL,
+  renew_requested_at REAL,
   extra TEXT NOT NULL DEFAULT '{}',
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
@@ -125,3 +128,31 @@ CREATE TABLE IF NOT EXISTS admin_log (
 );
 
 CREATE INDEX IF NOT EXISTS admin_log_ts ON admin_log(ts);
+
+CREATE TABLE IF NOT EXISTS access_grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL COLLATE NOCASE,
+  kind TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  from_ts REAL NOT NULL,
+  until_ts REAL NOT NULL,
+  source TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS access_grants_user ON access_grants(username);
+
+CREATE TABLE IF NOT EXISTS plans (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  price_vnd INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  updated_at REAL
+);
+
+INSERT OR IGNORE INTO plans (code, name, days, price_vnd, active, sort) VALUES ('m1', 'Buồng Lái 1 tháng', 30, 1200000, 1, 1), ('m3', 'Buồng Lái 3 tháng', 90, 2880000, 1, 2);
+
+CREATE INDEX IF NOT EXISTS users_access ON users(access_until);

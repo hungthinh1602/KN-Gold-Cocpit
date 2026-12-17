@@ -52,9 +52,11 @@ PUBLIC_URL=https://app.kncoffeetrading.com
 
 Cách đơn giản nhất là **Cloudflare Tunnel** (không phải mở cổng trên VPS):
 1. Đưa tên miền vào Cloudflare (đổi nameserver).
-2. Cloudflare dashboard → Zero Trust → Networks → Tunnels → *Create tunnel* → chọn Windows, chạy lệnh cài `cloudflared` trên VPS.
-3. *Public hostname*: `app.kncoffeetrading.com` → `http://localhost:8787` (cổng server Node đang chạy).
-4. Webhook TradingView đổi sang `https://app.kncoffeetrading.com/webhook?token=...` (TradingView nhận cổng 443).
+2. Cloudflare dashboard → Zero Trust → Networks → Tunnels → *Create a tunnel* → *Cloudflared* → đặt tên → chọn Windows → **copy dòng lệnh** `cloudflared.exe service install eyJ...` (chưa cần chạy).
+3. Trên VPS bấm đúp **`deploy\DUA-LEN-ONLINE.bat`** → dán dòng lệnh vừa copy + gõ tên miền. Script tự: cài cloudflared thành dịch vụ Windows, ghi `PUBLIC_URL` + `HOST=127.0.0.1` vào `.env`, tắt cổng 80 riêng, hỏi tắt mật khẩu chung cũ, hỏi đóng cổng 80/8787/8788 trên tường lửa, rồi chạy lại server.
+4. Quay lại Cloudflare, mục *Public Hostname*: `app.kncoffeetrading.com` → *HTTP* `localhost:8787` (script in đúng cổng).
+5. Webhook TradingView đổi sang `https://app.kncoffeetrading.com/webhook?token=...` (TradingView nhận cổng 443).
+6. (Nên làm) Cloudflare → *Security → WAF → Rate limiting rules*: giới hạn `/api/auth/` khoảng 20 lần / phút / IP.
 
 ## 3. Thông báo Telegram cho admin
 

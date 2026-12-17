@@ -10,6 +10,7 @@
     "d1:schema": "tsx scripts/d1-schema.ts",
     "import-users": "tsx scripts/import-users.ts",
     "test:auth": "tsx scripts/test-auth.ts",
+    "test:feed": "tsx scripts/test-feed.ts",
     "demo:seed": "tsx scripts/demo-seed.ts",
     "demo:cho": "tsx scripts/demo-pending.ts"
   },

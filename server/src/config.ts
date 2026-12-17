@@ -41,7 +41,7 @@ export const config = {
   tvToken: () => process.env.TV_WEBHOOK_TOKEN?.trim() || readEnv("TV_WEBHOOK_TOKEN") || readSecret("tv_webhook_token.txt"),
   aiPushKey: () => process.env.AI_PUSH_KEY?.trim() || readEnv("AI_PUSH_KEY") || readSecret("ai_push_key.txt"),
   /** Bot Telegram (notify/telegram.ts). Không có token/chat → không gửi. */
-  telegramToken: () => process.env.TELEGRAM_BOT_TOKEN?.trim() || readEnv("TELEGRAM_BOT_TOKEN") || readSecret("telegram_bot_token.txt"),
+  telegramToken: () => offline() ? "" : process.env.TELEGRAM_BOT_TOKEN?.trim() || readEnv("TELEGRAM_BOT_TOKEN") || readSecret("telegram_bot_token.txt"),
   telegramChatId: () => process.env.TELEGRAM_CHAT_ID?.trim() || readEnv("TELEGRAM_CHAT_ID"),
   telegramAlertChatId: () => process.env.TELEGRAM_ALERT_CHAT_ID?.trim() || readEnv("TELEGRAM_ALERT_CHAT_ID"),
   telegramSendTest: () => (process.env.TELEGRAM_SEND_TEST?.trim() || readEnv("TELEGRAM_SEND_TEST")) === "1",
@@ -60,17 +60,41 @@ export const config = {
   },
 
   /** Đăng nhập Google: OAuth Client ID (loại "Web application") trên Google Cloud Console. */
-  googleClientId: () => env("GOOGLE_CLIENT_ID"),
+  googleClientId: () => (offline() ? "" : env("GOOGLE_CLIENT_ID")),
   /** Email luôn là admin khi đăng nhập Google (cách nhau dấu phẩy). */
   adminEmails: () => env("ADMIN_EMAILS").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
   /** Cho phép đăng ký bằng tên đăng nhập + mật khẩu (mặc định tắt — chỉ đăng ký bằng Gmail). */
-  allowPasswordRegister: () => env("ALLOW_PASSWORD_REGISTER") === "1",
+  allowPasswordRegister: () => offline() || env("ALLOW_PASSWORD_REGISTER") === "1",
   /** Địa chỉ công khai của web (để gắn link trong tin Telegram), vd https://app.kncoffeetrading.com */
-  publicUrl: () => env("PUBLIC_URL").replace(/\/+$/, ""),
+  publicUrl: () => (offline() ? "" : env("PUBLIC_URL").replace(/\/+$/, "")),
   /** Link Telegram để khách liên hệ admin, vd https://t.me/kncoffee_admin */
   adminTelegramUrl: () => env("ADMIN_TELEGRAM_URL"),
   /** Link mở tài khoản sàn dưới hệ thống KN (nút "Tôi chưa có tài khoản"). */
   ibRegisterUrl: () => env("IB_REGISTER_URL"),
+
+  /** Hạn dùng (access/service.ts). */
+  access: {
+    /** Số ngày mỗi lần cấp / gia hạn. */
+    days: () => Math.max(1, Number(env("ACCESS_DAYS") || 30)),
+    /** Còn ≤ số ngày này → nhắc sắp hết hạn. */
+    warnDays: () => Math.max(1, Number(env("EXPIRY_WARN_DAYS") || 7)),
+    /** Số thiết bị đăng nhập cùng lúc cho mỗi khách (admin không giới hạn). 0 = không giới hạn. */
+    maxDevices: () => Math.max(0, Number(env("MAX_DEVICES") || 2)),
+    /** Giờ VN gửi tin tổng hợp hạn dùng cho admin (-1 = tắt). */
+    digestHour: () => Number(env("DAILY_DIGEST_HOUR") || 8),
+  },
+
+  /** Thông tin nhận tiền hiển thị khi khách mua gói. */
+  pay: {
+    /** PAYMENTS_ENABLED=1 → bật mua gói / thanh toán. Mặc định tắt (đang miễn phí, khách ngoài liên hệ admin để được duyệt). */
+    enabled: () => env("PAYMENTS_ENABLED") === "1",
+    /** Mã ngân hàng theo VietQR (vd VCB, MB, TCB, ACB, BIDV…). */
+    bankId: () => env("PAY_BANK_ID"),
+    bankAccount: () => env("PAY_BANK_ACCOUNT"),
+    bankOwner: () => env("PAY_BANK_OWNER"),
+    usdtTrc20: () => env("PAY_USDT_TRC20"),
+    usdtBep20: () => env("PAY_USDT_BEP20"),
+  },
 
   /** Xác minh khách thuộc hệ thống KN (ib/verifier.ts). */
   ib: {
@@ -86,6 +110,12 @@ export const config = {
     recheckDays: () => Number(env("IB_RECHECK_DAYS") || 7),
   },
 };
+
+/**
+ * OFFLINE=1 (deploy\CHAY-THU-OFFLINE.bat): chạy thử trên máy với dữ liệu giả — không gửi Telegram, không dùng nút Google,
+ * không dùng PUBLIC_URL, kể cả khi file .env có sẵn các giá trị thật.
+ */
+function offline(): boolean { return process.env.OFFLINE === "1"; }
 
 function env(key: string): string {
   return process.env[key]?.trim() || readEnv(key);

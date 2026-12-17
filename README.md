@@ -60,9 +60,13 @@ Dữ liệu tài khoản, phiên đăng nhập, VIP, quyền, cấu hình, bản
 - Trang này chỉ dành cho khách đã mở tài khoản sàn dưới link KN. Khách đăng nhập/đăng ký bằng **Gmail** (Google Identity Services) → trạng thái *chờ duyệt* → admin tra email trên KN Portal (nút 🔎 Check link trong tin Telegram) → **Duyệt**. Khi có API KN Portal (`IB_CHECK_MODE=api`), khách "Đã có" ở bất kỳ sàn nào trong 5 sàn được tự duyệt, và khách rời hệ thống / ngừng giao dịch quá `IB_INACTIVE_DAYS` ngày bị tự khóa.
 - Nhập hàng loạt khách đã xác minh (Quản trị → Nhập danh sách, hoặc `npm run import-users -w server -- file.csv`): tài khoản mở ngay, chưa có mật khẩu — khách đăng nhập bằng Google, hoặc nhắn admin qua Telegram để được cấp **mật khẩu tạm** (bắt đổi ở lần đăng nhập đầu).
 - Đổi / đặt mật khẩu ở tab 👤 Tài khoản. Mật khẩu băm bằng scrypt (mật khẩu kiểu cũ của bản Python vẫn đăng nhập được và được băm lại).
-- Trạng thái tài khoản: `pending` (chờ duyệt) · `active` · `locked` (bị khóa, có lý do, khách gửi lại thông tin được) · `banned`. Chỉ `active` vào được dashboard.
+- Trạng thái tài khoản: `pending` (chờ duyệt) · `active` · `locked` (bị khóa, có lý do, khách gửi lại thông tin được) · `banned`. Chỉ `active` **và còn hạn dùng** vào được dashboard.
+- **Hạn dùng 1 tháng** (`access_kind` + `access_until`, lịch sử ở bảng `access_grants`): khách IB (`ib`) được admin duyệt / gia hạn miễn phí, khách ngoài admin cho dùng (`manual`), khách mua gói (`paid`, xác nhận thanh toán là tự cộng ngày), admin (`staff`, không hết hạn). Hết hạn → màn hình "Hết hạn" (xin gia hạn / mua gói). Gia hạn cộng nối tiếp. Quản trị → tab **Hạn dùng** (lọc sắp hết hạn / đã hết hạn / đang xin gia hạn, gia hạn hàng loạt) và tab **Gói** (sửa giá). Mua gói / thanh toán **đang tắt** (`PAYMENTS_ENABLED=1` để bật lại). Kế hoạch đầy đủ: `docs/KE-HOACH-ONLINE-PHAN-QUYEN.md`.
 - Chưa cấu hình D1 → dashboard vẫn chạy chế độ dev. `GOLD_WEB_PASS` (mật khẩu chung) vẫn dùng được như cửa vào dự phòng.
+- **Kết nối MT5 (tín hiệu từ kênh Telegram)**: EA MT5 bắn lệnh vào kênh Telegram → Quản trị → tab **Kết nối MT5**: nhập token bot (thêm bot làm quản trị viên kênh), chọn kênh, bật. Server đọc tin (dạng `XAUUSD SELL LIMIT / Entry vùng / SL / TP / #số`, kể cả tin có ảnh + chú thích), tạo lệnh ở Lệnh Live và theo dõi Entry/SL/TP bằng nến M1 của MT5 trên VPS. Token lưu ở `server/data/telegram_signal_bot_token.txt`. Kiểm tra: `cd server && npm run test:feed`.
+- Khách ngoài (chưa mở TK sàn qua link KN) gửi form họ tên + SĐT/Zalo/Telegram + ghi chú → admin nhận tin Telegram, gọi điện rồi duyệt (tab Chờ duyệt, mặc định "Khách ngoài").
 - Kiểm tra toàn bộ luồng không cần Cloudflare/Google: `cd server && npm run test:auth`.
+- **Chạy thử offline bằng mắt** (Windows): bấm đúp `deploy\CHAY-THU-OFFLINE.bat` → mở http://localhost:8799/auth, đăng nhập bằng các tài khoản demo in ra trong cửa sổ. Dữ liệu giả lưu riêng ở `server\data-demo` (xoá thư mục này để làm lại), không gửi Telegram, không đụng dữ liệu thật (`OFFLINE=1`).
 
 ## Biến môi trường
 
@@ -91,6 +95,12 @@ Dữ liệu tài khoản, phiên đăng nhập, VIP, quyền, cấu hình, bản
 | `IB_CHECK_MODE` | manual | `manual` = admin duyệt tay · `api` = gọi API KN Portal |
 | `IB_CHECK_API_URL`, `IB_CHECK_API_KEY` | — | API KN Portal (khi `api`) |
 | `IB_INACTIVE_DAYS` / `IB_RECHECK_DAYS` | 60 / 7 | khóa khi ngừng GD quá N ngày / chu kỳ kiểm tra lại |
+| `ACCESS_DAYS` | 30 | số ngày mỗi lần duyệt / gia hạn |
+| `EXPIRY_WARN_DAYS` | 7 | còn ≤ N ngày thì nhắc |
+| `MAX_DEVICES` | 2 | số thiết bị đăng nhập cùng lúc mỗi khách (admin không giới hạn) |
+| `DAILY_DIGEST_HOUR` | 8 | giờ VN gửi tin tổng hợp hạn dùng cho admin (-1 = tắt) |
+| `PAY_BANK_ID`, `PAY_BANK_ACCOUNT`, `PAY_BANK_OWNER` | — | tài khoản nhận tiền (mã QR VietQR cho khách mua gói) |
+| `PAY_USDT_TRC20`, `PAY_USDT_BEP20` | — | ví USDT (tuỳ chọn) |
 
 ### Bot Telegram
 
@@ -128,5 +138,5 @@ Chỉ gửi tín hiệu TradingView, không gửi lệnh MT5 cá nhân. Cách b�
    (`py scripts/parity/py_dump.py` rồi `npx tsx scripts/parity/compare.ts` trong thư mục server)
 4. ✅ Giao diện React đầy đủ: tab Vĩ mô, tab AI phân tích (lớp biểu đồ, Lệnh Live, khung phiên…)
    — giống bản cũ, cùng khoá localStorage (page, aitf, ailens, ailayers, loper, losrc, goldTf)
-5. Triển khai VPS: thư mục `deploy/` — xem `deploy/HUONG-DAN-VPS.txt`
+5. Triển khai VPS: thư mục `deploy/` — xem `deploy/HUONG-DAN-VPS.txt`. Đưa lên Internet có HTTPS + tên miền: `deploy\DUA-LEN-ONLINE.bat` (Cloudflare Tunnel)
    (CAI-DAT-VPS → chạy song song 8788 → CHUYEN-SANG-NODE nhận 8787 + 80; QUAY-LAI-PYTHON để lùi lại)

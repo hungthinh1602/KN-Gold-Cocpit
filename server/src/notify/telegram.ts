@@ -143,7 +143,7 @@ export function formatOrderEvent(o: Order, ev: OrderEvent): string {
 
 const seen = new Map<string, number>();   // id lệnh → số sự kiện đã xử lý
 
-const eligible = (o: Order) => o.src !== "mt5" && (!o.test || config.telegramSendTest());
+const eligible = (o: Order) => o.src !== "mt5" && o.src !== "tg" && (!o.test || config.telegramSendTest());
 
 /** Đánh dấu mọi sự kiện hiện có là đã xử lý (gọi khi khởi động / sau khi nạp lệnh từ DB). */
 export function primeOrderNotify(orders: Order[]) {

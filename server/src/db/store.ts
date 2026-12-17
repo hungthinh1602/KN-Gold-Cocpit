@@ -10,7 +10,7 @@
  */
 import { randomBytes, scrypt, createHash, timingSafeEqual, type BinaryLike, type ScryptOptions } from "node:crypto";
 import { d1, type Stmt } from "./d1.js";
-import { SCHEMA } from "./schema.js";
+import { COLUMN_MIGRATIONS, POST_MIGRATION, SCHEMA } from "./schema.js";
 
 const COOKIE = "kn_session";
 const SESSION_CACHE_MS = 30_000;
@@ -19,6 +19,9 @@ export type Role = "admin" | "member" | "vip" | "ib";
 export type Status = "active" | "pending" | "locked" | "banned";
 export const STATUSES: Status[] = ["active", "pending", "locked", "banned"];
 export const ROLES: Role[] = ["admin", "member", "vip", "ib"];
+/** Loại khách: ib = mở TK sàn qua link KN · manual = khách ngoài admin cho dùng · paid = mua gói · staff = admin/nhân viên (không hết hạn). */
+export type AccessKind = "ib" | "manual" | "paid" | "staff";
+export const ACCESS_KINDS: AccessKind[] = ["ib", "manual", "paid", "staff"];
 
 export interface Account {
   username: string;
@@ -50,6 +53,9 @@ export interface Account {
   approved_by: string;
   approved_at: number | null;
   last_login_at: number | null;
+  access_kind: AccessKind | "";
+  access_until: number | null;
+  renew_requested_at: number | null;
   extra: string;
   created_at: number;
   updated_at: number;
@@ -63,12 +69,21 @@ export interface Session {
   status: Status;
   must_change_password: boolean;
   expires: number;
+  access_kind: AccessKind | "";
+  access_until: number | null;
+}
+
+/** Còn quyền dùng dashboard: admin/staff luôn được; khách cần access_until còn hạn. */
+export function hasAccess(u: { role: Role; access_kind: AccessKind | "" | null; access_until: number | null }, t = Date.now() / 1000): boolean {
+  if (u.role === "admin" || u.access_kind === "staff") return true;
+  return u.access_until != null && Number(u.access_until) > t;
 }
 
 export interface PublicAccount {
   username: string; email: string | null; full_name: string; avatar: string; role: Role; status: Status; lock_reason: string;
   vip_tier: string; vip_expiry: number | null; has_password: boolean; must_change_password: boolean; google_linked: boolean;
   ib_broker: string; ib_account: string; claim_broker: string; claim_account: string; claim_at: number | null; source: string;
+  access_kind: AccessKind | ""; access_until: number | null; access_ok: boolean; days_left: number | null; renew_requested_at: number | null;
 }
 
 const now = () => Date.now() / 1000;
@@ -115,7 +130,16 @@ export function publicUser(u: Account): PublicAccount {
     vip_tier: u.vip_tier, vip_expiry: u.vip_expiry, has_password: Boolean(u.password_hash), must_change_password: Boolean(u.must_change_password),
     google_linked: Boolean(u.google_sub), ib_broker: u.ib_broker, ib_account: u.ib_account,
     claim_broker: u.claim_broker, claim_account: u.claim_account, claim_at: u.claim_at, source: u.source,
+    ...accessView(u),
   };
+}
+
+/** Thông tin hạn dùng gửi cho web. days_left: số ngày còn lại (làm tròn lên), null = không hết hạn / chưa được cấp. */
+export function accessView(u: Account) {
+  const ok = hasAccess(u);
+  const unlimited = u.role === "admin" || u.access_kind === "staff";
+  const days_left = unlimited || u.access_until == null ? null : Math.max(0, Math.ceil((Number(u.access_until) - now()) / 86400));
+  return { access_kind: u.access_kind ?? "", access_until: u.access_until ?? null, access_ok: ok, days_left, renew_requested_at: u.renew_requested_at ?? null };
 }
 
 /** Bỏ các cột nhạy cảm khi trả danh sách cho trang quản trị. */
@@ -125,7 +149,7 @@ function adminView(u: Account) {
   try { ib_check = ib_check_json ? JSON.parse(ib_check_json) : null; } catch { /* bỏ qua */ }
   let extraObj: unknown = {};
   try { extraObj = JSON.parse(extra || "{}"); } catch { /* bỏ qua */ }
-  return { ...rest, has_password: Boolean(password_hash), google_linked: Boolean(google_sub), ib_check, extra: extraObj };
+  return { ...rest, ...accessView(u), has_password: Boolean(password_hash), google_linked: Boolean(google_sub), ib_check, extra: extraObj };
 }
 
 const normEmail = (e: unknown) => String(e ?? "").trim().toLowerCase();
@@ -133,7 +157,7 @@ export const isEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 /** Các cột admin được phép sửa trực tiếp. */
 const EDITABLE = ["email", "full_name", "phone", "role", "status", "lock_reason", "vip_tier", "vip_expiry", "ib_exempt",
-  "ib_broker", "ib_account", "ib_staff", "ib_last_trade", "admin_note", "avatar"] as const;
+  "ib_broker", "ib_account", "ib_staff", "ib_last_trade", "admin_note", "avatar", "access_kind", "access_until"] as const;
 type Editable = (typeof EDITABLE)[number];
 
 export interface ImportRow {
@@ -159,6 +183,7 @@ class Store {
     this.connecting = (async () => {
       try {
         await d1.batch(SCHEMA.map((sql) => ({ sql })));
+        await this.migrate();
         this.schemaReady = true;
         this.lastError = "";
         console.log(`[d1] đã kết nối (${d1.mode})`);
@@ -168,6 +193,37 @@ class Store {
       }
     })().finally(() => { this.connecting = undefined; });
     return this.connecting;
+  }
+
+  /** Thêm cột mới cho DB cũ + chuyển dữ liệu cũ sang hạn dùng (chạy 1 lần khi vừa thêm cột access_kind). */
+  private async migrate() {
+    const have = new Map<string, Set<string>>();
+    const cols = async (table: string) => {
+      if (!have.has(table)) have.set(table, new Set((await d1.all<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name)));
+      return have.get(table)!;
+    };
+    let accessAdded = false;
+    for (const m of COLUMN_MIGRATIONS) {
+      if ((await cols(m.table)).has(m.column)) continue;
+      await d1.run(m.ddl);
+      (await cols(m.table)).add(m.column);
+      if (m.table === "users" && m.column === "access_kind") accessAdded = true;
+      console.log(`[d1] thêm cột ${m.table}.${m.column}`);
+    }
+    await d1.batch(POST_MIGRATION.map((sql) => ({ sql })));
+    if (accessAdded) {
+      // Khách đang dùng không bị chặn đột ngột: admin → staff; còn hạn VIP → paid theo hạn cũ; còn lại → khách IB, tặng 1 kỳ.
+      const t = now(), until = t + 30 * 86400;
+      await d1.batch([
+        { sql: "UPDATE users SET access_kind = 'staff' WHERE role = 'admin'" },
+        { sql: "UPDATE users SET access_kind = 'paid', access_until = vip_expiry WHERE access_kind = '' AND status = 'active' AND vip_expiry > ?", params: [t] },
+        { sql: "UPDATE users SET access_kind = 'ib', access_until = ? WHERE access_kind = '' AND status = 'active'", params: [until] },
+        { sql: `INSERT INTO access_grants (username, kind, days, from_ts, until_ts, source, note, created_at)
+                SELECT username, access_kind, CAST(ROUND((access_until - ?) / 86400.0) AS INTEGER), ?, access_until, 'migrate', 'Chuyển sang hạn dùng', ?
+                FROM users WHERE access_kind IN ('ib', 'paid') AND access_until IS NOT NULL`, params: [t, t, t] },
+      ]);
+      console.log("[d1] đã chuyển khách đang hoạt động sang hạn dùng");
+    }
   }
 
   private async need() {
@@ -288,7 +344,8 @@ class Store {
       source: fields.source ?? "register", vip_tier: fields.vip_tier ?? "free", vip_expiry: fields.vip_expiry ?? null, ib_exempt: fields.ib_exempt ?? 0,
       ib_broker: fields.ib_broker ?? "", ib_account: fields.ib_account ?? "", ib_staff: fields.ib_staff ?? "", ib_last_trade: fields.ib_last_trade ?? "",
       admin_note: fields.admin_note ?? "", approved_by: fields.approved_by ?? "", approved_at: fields.approved_at ?? null,
-      last_login_at: fields.last_login_at ?? null, created_at: t, updated_at: t,
+      last_login_at: fields.last_login_at ?? null, access_kind: fields.access_kind ?? "", access_until: fields.access_until ?? null,
+      created_at: t, updated_at: t,
     };
     const cols = Object.keys(row);
     await d1.run(`INSERT INTO users (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, ...Object.values(row));
@@ -328,16 +385,25 @@ class Store {
     return { ok: true as const, user };
   }
 
-  async createSession(username: string, remember: boolean) {
+  /**
+   * Tạo phiên đăng nhập. maxDevices > 0: chỉ giữ N phiên mới nhất của khách (đăng nhập thiết bị thứ N+1 → thiết bị cũ nhất bị đăng xuất).
+   */
+  async createSession(username: string, remember: boolean, maxDevices = 0) {
     await this.need();
     const token = randomBytes(32).toString("hex");
     const ttl = (remember ? 30 * 24 : 24) * 3600;
     const t = now();
-    await d1.batch([
+    const stmts: Stmt[] = [
       { sql: "INSERT INTO sessions (token, username, expires, created_at) VALUES (?,?,?,?)", params: [token, username, t + ttl, t] },
       { sql: "UPDATE users SET last_login_at = ? WHERE username = ?", params: [t, username] },
       { sql: "DELETE FROM sessions WHERE expires < ?", params: [t] },
-    ]);
+    ];
+    if (maxDevices > 0) stmts.push({
+      sql: `DELETE FROM sessions WHERE username = ? AND token NOT IN (SELECT token FROM sessions WHERE username = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+      params: [username, username, maxDevices],
+    });
+    await d1.batch(stmts);
+    if (maxDevices > 0) this.forgetSessions(username);
     return { token, ttl };
   }
 
@@ -346,10 +412,11 @@ class Store {
     const hit = this.sessionCache.get(token);
     if (hit && Date.now() - hit.at < SESSION_CACHE_MS && (!hit.s || hit.s.expires > now())) return hit.s;
     try { await this.need(); } catch { return null; }
-    const row = await d1.first<{ username: string; role: Role; status: Status; must_change_password: number; expires: number }>(
-      `SELECT s.username, u.role, u.status, u.must_change_password, s.expires
+    const row = await d1.first<{ username: string; role: Role; status: Status; must_change_password: number; expires: number; access_kind: AccessKind | ""; access_until: number | null }>(
+      `SELECT s.username, u.role, u.status, u.must_change_password, s.expires, u.access_kind, u.access_until
        FROM sessions s JOIN users u ON u.username = s.username WHERE s.token = ? AND s.expires > ?`, token, now());
-    const s = row ? { token, username: row.username, role: row.role, status: row.status, must_change_password: Boolean(row.must_change_password), expires: row.expires } : null;
+    const s = row ? { token, username: row.username, role: row.role, status: row.status, must_change_password: Boolean(row.must_change_password), expires: row.expires,
+      access_kind: row.access_kind ?? "", access_until: row.access_until ?? null } : null;
     if (this.sessionCache.size > 5000) this.sessionCache.clear();
     this.sessionCache.set(token, { s, at: Date.now() });
     return s;
@@ -370,7 +437,7 @@ class Store {
     this.forgetSessions(username);
   }
 
-  async users(page = 1, perPage = 50, search = "", vip = "", status = "") {
+  async users(page = 1, perPage = 50, search = "", vip = "", status = "", kind = "", warnDays = 7) {
     await this.need();
     page = Math.max(1, Math.floor(page) || 1); perPage = Math.min(200, Math.max(1, Math.floor(perPage) || 50));
     const where: string[] = [], params: unknown[] = [];
@@ -379,11 +446,17 @@ class Store {
     if (vip === "free") where.push("(vip_tier IS NULL OR vip_tier IN ('', 'free'))");
     else if (vip === "any_vip") where.push("vip_tier NOT IN ('', 'free')");
     else if (vip) { where.push("vip_tier = ?"); params.push(vip); }
-    if (status === "expiring") { where.push("vip_expiry BETWEEN ? AND ?"); params.push(now(), now() + 7 * 86400); }
+    if (kind) { where.push("access_kind = ?"); params.push(kind); }
+    const customer = "role <> 'admin' AND access_kind <> 'staff'";
+    if (status === "expiring") { where.push(`status = 'active' AND ${customer} AND access_until BETWEEN ? AND ?`); params.push(now(), now() + warnDays * 86400); }
+    else if (status === "expired") { where.push(`status = 'active' AND ${customer} AND (access_until IS NULL OR access_until <= ?)`); params.push(now()); }
+    else if (status === "renew") where.push(`renew_requested_at IS NOT NULL AND ${customer}`);
     else if (status === "no_password") where.push("password_hash IS NULL");
     else if (status) { where.push("status = ?"); params.push(status); }
     const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    const order = status === "pending" ? "COALESCE(claim_at, created_at) DESC" : "created_at DESC";
+    const order = status === "pending" ? "COALESCE(claim_at, created_at) DESC"
+      : status === "renew" ? "renew_requested_at ASC"
+      : status === "expiring" || status === "expired" ? "COALESCE(access_until, 0) ASC" : "created_at DESC";
     const [count, rows] = await d1.batch([
       { sql: `SELECT COUNT(*) AS n FROM users ${w}`, params: params as Stmt["params"] },
       { sql: `SELECT * FROM users ${w} ORDER BY ${order} LIMIT ? OFFSET ?`, params: [...params, perPage, (page - 1) * perPage] as Stmt["params"] },
@@ -400,6 +473,8 @@ class Store {
     if ("email" in fields) fields.email = fields.email ? normEmail(fields.email) : null;
     if ("role" in fields && !ROLES.includes(fields.role as Role)) throw new Error("Vai trò không hợp lệ");
     if ("status" in fields && !STATUSES.includes(fields.status as Status)) throw new Error("Trạng thái không hợp lệ");
+    if ("access_kind" in fields && fields.access_kind !== "" && !ACCESS_KINDS.includes(fields.access_kind as AccessKind)) throw new Error("Loại khách không hợp lệ");
+    if ("access_until" in fields) fields.access_until = fields.access_until === "" || fields.access_until == null ? null : Number(fields.access_until);
     if ("vip_expiry" in fields) fields.vip_expiry = fields.vip_expiry === "" || fields.vip_expiry == null ? null : Number(fields.vip_expiry);
     if ("ib_exempt" in fields) fields.ib_exempt = fields.ib_exempt ? 1 : 0;
     if (typeof data.password === "string" && data.password) { fields.password_hash = await hashPassword(data.password); fields.must_change_password = 1; }
@@ -411,11 +486,20 @@ class Store {
       return current.username;
     }
     const created = await this.createUser({ ...(fields as Partial<Account>), username: username || undefined, source: "admin", status: (fields.status as Status) ?? "active", approved_by: actor, approved_at: now() });
+    // Admin tạo khách mới đang hoạt động mà không ghi hạn → cấp 1 kỳ khách IB.
+    if (created.status === "active" && created.role !== "admin" && !created.access_kind && created.access_until == null) await this.grantAccess(created.username, "ib", 30, `admin:${actor}`, "Tạo bởi admin");
     return created.username;
   }
 
-  async updateStatus(username: string, status: Status, reason = "", actor = "admin") {
+  async updateStatus(username: string, status: Status, reason = "", actor = "admin", days = 30) {
     await this.need();
+    if (status === "active") {
+      const u = await this.getUser(username);
+      // Duyệt khách chưa từng được cấp hạn (vd từ tab Thành viên) → cấp 1 kỳ khách IB. Mở khóa khách cũ thì giữ nguyên hạn.
+      if (u && u.role !== "admin" && !u.access_kind && u.access_until == null) {
+        await this.grantAccess(u.username, "ib", days, `admin:${actor}`, "Duyệt");
+      }
+    }
     const extra: Partial<Record<keyof Account, unknown>> = status === "active"
       ? { lock_reason: "", approved_by: actor, approved_at: now() }
       : { lock_reason: reason };
@@ -461,7 +545,7 @@ class Store {
    * Nhập hàng loạt tài khoản đã xác minh (không mật khẩu). Trùng email → chỉ bổ sung các ô đang trống,
    * và mở lại tài khoản đang pending. Trả số dòng thêm / cập nhật / bỏ qua.
    */
-  async importUsers(rows: ImportRow[], actor = "admin") {
+  async importUsers(rows: ImportRow[], actor = "admin", accessDays = 30) {
     await this.need();
     const result = { added: 0, updated: 0, skipped: 0, errors: [] as string[] };
     const seen = new Set<string>();
@@ -501,20 +585,24 @@ class Store {
               ib_broker = CASE WHEN ib_broker = '' THEN ? ELSE ib_broker END,
               ib_account = CASE WHEN ib_account = '' THEN ? ELSE ib_account END,
               ib_staff = CASE WHEN ib_staff = '' THEN ? ELSE ib_staff END,
+              access_kind = CASE WHEN access_kind = '' THEN 'ib' ELSE access_kind END,
+              access_until = CASE WHEN access_kind IN ('', 'ib') AND COALESCE(access_until, 0) < ? THEN ? ELSE access_until END,
               status = CASE WHEN status = 'pending' THEN ? ELSE status END,
               approved_by = CASE WHEN status = 'pending' THEN ? ELSE approved_by END,
               approved_at = CASE WHEN status = 'pending' THEN ? ELSE approved_at END,
               updated_at = ? WHERE username = ?`,
-            params: [r.email.split("@")[0], r.full_name ?? "", r.phone ?? "", r.broker ?? "", r.account ?? "", r.staff ?? "", status, `import:${actor}`, t, t, ex.username],
+            params: [r.email.split("@")[0], r.full_name ?? "", r.phone ?? "", r.broker ?? "", r.account ?? "", r.staff ?? "",
+              r.vip_expiry ?? t + accessDays * 86400, r.vip_expiry ?? t + accessDays * 86400, status, `import:${actor}`, t, t, ex.username],
           });
           result.updated++;
         } else {
           const username = pickName(r.email);
           stmts.push({
-            sql: `INSERT INTO users (username, email, full_name, phone, role, status, source, vip_tier, vip_expiry, ib_broker, ib_account, ib_staff, admin_note, approved_by, approved_at, created_at, updated_at)
-                  VALUES (?,?,?,?,?,?,'import',?,?,?,?,?,?,?,?,?,?)`,
+            sql: `INSERT INTO users (username, email, full_name, phone, role, status, source, vip_tier, vip_expiry, ib_broker, ib_account, ib_staff, admin_note, approved_by, approved_at, access_kind, access_until, created_at, updated_at)
+                  VALUES (?,?,?,?,?,?,'import',?,?,?,?,?,?,?,?,?,?,?,?)`,
             params: [username, r.email, r.full_name || r.email.split("@")[0], r.phone ?? "", role ?? "member", status, r.vip_tier || "free",
-              r.vip_expiry ?? null, r.broker ?? "", r.account ?? "", r.staff ?? "", r.note ?? "", `import:${actor}`, t, t, t],
+              r.vip_expiry ?? null, r.broker ?? "", r.account ?? "", r.staff ?? "", r.note ?? "", `import:${actor}`, t,
+              role === "admin" ? "staff" : "ib", role === "admin" ? null : (r.vip_expiry ?? t + accessDays * 86400), t, t],
           });
           result.added++;
         }
@@ -525,24 +613,103 @@ class Store {
     return result;
   }
 
-  /** Khách cần kiểm tra lại (chế độ API): đang active, không phải admin, không được miễn, lâu chưa kiểm tra. */
+  /** Khách IB cần kiểm tra lại (chế độ API): đang active, không phải admin, không được miễn, lâu chưa kiểm tra. Khách mua gói / khách ngoài không bị kiểm tra. */
   async usersForRecheck(olderThan: number, limit = 50) {
     await this.need();
     return d1.all<Account>(
-      `SELECT * FROM users WHERE status = 'active' AND role <> 'admin' AND ib_exempt = 0 AND email IS NOT NULL
+      `SELECT * FROM users WHERE status = 'active' AND role <> 'admin' AND ib_exempt = 0 AND email IS NOT NULL AND access_kind IN ('ib', '')
        AND (ib_checked_at IS NULL OR ib_checked_at < ?) ORDER BY COALESCE(ib_checked_at, 0) ASC LIMIT ?`, olderThan, limit);
   }
 
   // ───────────────────────────── VIP ─────────────────────────────
 
-  async submitPayment(username: string, plan: string, method: string, txHash: string) {
+  // ───────────────────────────── gói + hạn dùng ─────────────────────────────
+
+  async plans(all = false): Promise<Plan[]> {
     await this.need();
-    const plans: Record<string, { days: number; amount: number }> = { starter: { days: 30, amount: 1200000 }, pro: { days: 90, amount: 2880000 }, lifetime: { days: 3650, amount: 9990000 } };
-    const normalized = ({ "starter": "starter", "buồng lái 1 tháng (starter)": "starter", "pro trader": "pro", "buồng lái 3 tháng (pro trader)": "pro", "lifetime vip": "lifetime", "lifetime vip (trọn đời pro)": "lifetime" } as Record<string, string>)[plan.trim().toLowerCase()] ?? plan.trim().toLowerCase();
-    const tier = plans[normalized];
-    if (!tier) throw new Error("Gói VIP không hợp lệ");
+    return d1.all<Plan>(`SELECT * FROM plans ${all ? "" : "WHERE active = 1"} ORDER BY sort, days`);
+  }
+  async savePlan(p: { code: string; name: string; days: number; price_vnd: number; active?: boolean; sort?: number }) {
+    await this.need();
+    const code = String(p.code ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_-]{1,20}$/.test(code)) throw new Error("Mã gói chỉ gồm chữ thường, số, - _ (tối đa 20 ký tự)");
+    const days = Math.floor(Number(p.days)), price = Math.floor(Number(p.price_vnd));
+    if (!(days >= 1 && days <= 3650)) throw new Error("Số ngày 1–3650");
+    if (!(price >= 0)) throw new Error("Giá không hợp lệ");
+    const name = String(p.name ?? "").trim().slice(0, 80) || code;
+    await d1.run(`INSERT INTO plans (code, name, days, price_vnd, active, sort, updated_at) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(code) DO UPDATE SET name=excluded.name, days=excluded.days, price_vnd=excluded.price_vnd, active=excluded.active, sort=excluded.sort, updated_at=excluded.updated_at`,
+      code, name, days, price, p.active === false ? 0 : 1, Math.floor(Number(p.sort) || 0), now());
+    return code;
+  }
+
+  /**
+   * Cấp / gia hạn quyền dùng. Cộng nối tiếp: hạn mới = max(bây giờ, hạn cũ) + days.
+   * Khách đang chờ duyệt → mở luôn. Khách bị khóa / cấm giữ nguyên trạng thái (admin tự mở).
+   * Tài khoản staff/admin không đổi loại.
+   */
+  async grantAccess(username: string, kind: Exclude<AccessKind, "staff">, days: number, source: string, note = "") {
+    await this.need();
+    const u = await this.getUser(username);
+    if (!u) return null;
+    days = Math.floor(days);
+    if (!(days >= 1 && days <= 3650)) throw new Error("Số ngày 1–3650");
+    const t = now();
+    const from = Math.max(t, Number(u.access_until) || 0);
+    const until = from + days * 86400;
+    const keepKind = u.role === "admin" || u.access_kind === "staff";
+    const fields: Partial<Record<keyof Account, unknown>> = { access_until: until, renew_requested_at: null };
+    if (!keepKind) fields.access_kind = kind;
+    if (u.status === "pending") Object.assign(fields, { status: "active", lock_reason: "", approved_by: source, approved_at: t });
+    await this.patchUser(u.username, fields);
+    await d1.run("INSERT INTO access_grants (username, kind, days, from_ts, until_ts, source, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
+      u.username, keepKind ? "staff" : kind, days, from, until, source, note.slice(0, 300), t);
+    return { username: u.username, from, until };
+  }
+  /** Đặt thẳng hạn dùng (admin sửa tay / thu hồi). until = null với khách → hết quyền ngay. */
+  async setAccess(username: string, kind: AccessKind | "", until: number | null, actor: string, note = "") {
+    await this.need();
+    const u = await this.getUser(username);
+    if (!u) return false;
+    await this.patchUser(u.username, { access_kind: kind, access_until: until, renew_requested_at: null });
+    await d1.run("INSERT INTO access_grants (username, kind, days, from_ts, until_ts, source, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
+      u.username, kind || "-", 0, Number(u.access_until) || 0, until ?? 0, `set:${actor}`, note.slice(0, 300), now());
+    return true;
+  }
+  async grantsFor(username: string) {
+    await this.need();
+    return d1.all("SELECT * FROM access_grants WHERE username = ? ORDER BY created_at DESC LIMIT 100", username);
+  }
+  async requestRenew(username: string) {
+    await this.need();
+    await this.patchUser(username, { renew_requested_at: now() });
+  }
+  /** Khách sắp hết hạn trong N ngày + đã hết hạn trong 3 ngày qua + đang xin gia hạn (cho tin tổng hợp admin). */
+  async expiryDigest(warnDays: number) {
+    await this.need();
+    const t = now();
+    const base = "status = 'active' AND role <> 'admin' AND access_kind <> 'staff'";
+    const [soon, gone, renew] = await d1.batch([
+      { sql: `SELECT username, email, full_name, access_kind, access_until FROM users WHERE ${base} AND access_until BETWEEN ? AND ? ORDER BY access_until LIMIT 50`, params: [t, t + warnDays * 86400] },
+      { sql: `SELECT username, email, full_name, access_kind, access_until FROM users WHERE ${base} AND access_until BETWEEN ? AND ? ORDER BY access_until LIMIT 50`, params: [t - 3 * 86400, t] },
+      { sql: `SELECT username, email, full_name, access_kind, access_until FROM users WHERE ${base} AND renew_requested_at IS NOT NULL ORDER BY renew_requested_at LIMIT 50` },
+    ]);
+    type Row = Pick<Account, "username" | "email" | "full_name" | "access_kind" | "access_until">;
+    return { soon: soon.results as unknown as Row[], expired: gone.results as unknown as Row[], renew: renew.results as unknown as Row[] };
+  }
+
+  // ───────────────────────────── thanh toán gói ─────────────────────────────
+
+  async submitPayment(username: string, planCode: string, method: string, txHash: string) {
+    await this.need();
+    const code = planCode.trim().toLowerCase();
+    const plan = await d1.first<Plan>("SELECT * FROM plans WHERE code = ? AND active = 1", code);
+    if (!plan) throw new Error("Gói không hợp lệ");
     if (!["vietqr", "TRC20", "BEP20"].includes(method)) throw new Error("Phương thức thanh toán không hợp lệ");
-    const doc = { payment_id: `KN${String(Math.floor(now()) % 1_000_000).padStart(6, "0")}-${randomBytes(3).toString("hex").toUpperCase()}`, username, plan: normalized, tier: normalized, days: tier.days, amount_vnd: tier.amount, method, tx_hash: txHash.slice(0, 128), status: "pending", created_at: now() };
+    const recent = await d1.first<{ n: number }>("SELECT COUNT(*) AS n FROM vip_payments WHERE username = ? AND status = 'pending' AND created_at > ?", username, now() - 86400);
+    if (Number(recent?.n) >= 3) throw new Error("Bạn đã có 3 yêu cầu đang chờ xác nhận. Vui lòng đợi admin đối soát hoặc nhắn admin.");
+    const id = `KN${randomBytes(4).toString("hex").toUpperCase()}`;
+    const doc = { payment_id: id, username, plan: plan.code, tier: plan.name, days: plan.days, amount_vnd: plan.price_vnd, method, tx_hash: txHash.slice(0, 128), status: "pending", created_at: now() };
     await d1.run("INSERT INTO vip_payments (payment_id, username, plan, tier, days, amount_vnd, method, tx_hash, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
       doc.payment_id, doc.username, doc.plan, doc.tier, doc.days, doc.amount_vnd, doc.method, doc.tx_hash, doc.status, doc.created_at);
     return doc;
@@ -560,17 +727,22 @@ class Store {
     ]);
     return { payments: rows.results, total: Number(count.results[0]?.n ?? 0), page, per_page: perPage };
   }
-  async updatePayment(paymentId: string, status: string, note = "") {
+  async getPayment(paymentId: string) {
     await this.need();
-    const payment = await d1.first<{ username: string; status: string; days: number; plan: string }>("SELECT * FROM vip_payments WHERE payment_id = ?", paymentId);
+    return d1.first<{ payment_id: string; username: string; status: string; days: number; plan: string; tier: string; amount_vnd: number; method: string }>("SELECT * FROM vip_payments WHERE payment_id = ?", paymentId);
+  }
+  /** Admin xác nhận / từ chối. Xác nhận lần đầu → cộng hạn dùng (khách mua gói). */
+  async updatePayment(paymentId: string, status: string, note = "", actor = "admin") {
+    await this.need();
+    const payment = await this.getPayment(paymentId);
     if (!payment) return false;
     await d1.run("UPDATE vip_payments SET status = ?, admin_note = ?, updated_at = ? WHERE payment_id = ?", status, note, now(), paymentId);
     if (status === "confirmed" && payment.status !== "confirmed" && payment.username !== "legacy") {
       const user = await this.getUser(payment.username);
       if (user) {
-        const days = Number(payment.days) || 30;
-        const base = Math.max(now(), Number(user.vip_expiry) || 0);
-        await this.patchUser(user.username, { role: user.role === "admin" ? "admin" : "vip", vip_tier: String(payment.plan || "vip"), vip_expiry: days >= 3650 ? null : base + days * 86400 });
+        const days = Math.min(3650, Number(payment.days) || 30);
+        await this.grantAccess(user.username, "paid", days, `payment:${paymentId}`, `${payment.tier || payment.plan} · ${actor}`);
+        await this.patchUser(user.username, { vip_tier: String(payment.plan || "vip"), vip_expiry: (await this.getUser(user.username))?.access_until ?? null });
       }
     }
     return true;
@@ -615,8 +787,11 @@ class Store {
       ibCode, JSON.stringify(fields), t, t);
   }
 
-  async stats() {
+  async stats(warnDays = 7) {
     await this.need();
+    const t = now();
+    const vn = new Date(Date.now() + 7 * 3600_000);                      // đầu tháng theo giờ VN
+    const monthStart = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), 1) / 1000 - 7 * 3600;
     const r = await d1.first<Record<string, number>>(`SELECT
       (SELECT COUNT(*) FROM orders) AS orders_total,
       (SELECT COUNT(*) FROM orders WHERE state IN ('pending','open')) AS orders_open,
@@ -630,10 +805,17 @@ class Store {
       (SELECT COUNT(*) FROM users WHERE status = 'banned') AS users_banned,
       (SELECT COUNT(*) FROM users WHERE password_hash IS NULL) AS users_no_password,
       (SELECT COUNT(*) FROM vip_payments) AS vip_payments,
-      (SELECT COUNT(*) FROM vip_payments WHERE status = 'pending') AS vip_pending`);
+      (SELECT COUNT(*) FROM vip_payments WHERE status = 'pending') AS vip_pending,
+      (SELECT COUNT(*) FROM users WHERE status = 'active' AND role <> 'admin' AND access_kind <> 'staff' AND access_until > ?1) AS access_ok,
+      (SELECT COUNT(*) FROM users WHERE status = 'active' AND role <> 'admin' AND access_kind <> 'staff' AND access_until BETWEEN ?1 AND ?2) AS access_expiring,
+      (SELECT COUNT(*) FROM users WHERE status = 'active' AND role <> 'admin' AND access_kind <> 'staff' AND (access_until IS NULL OR access_until <= ?1)) AS access_expired,
+      (SELECT COUNT(*) FROM users WHERE renew_requested_at IS NOT NULL AND role <> 'admin' AND access_kind <> 'staff') AS renew_requests,
+      (SELECT COALESCE(SUM(amount_vnd), 0) FROM vip_payments WHERE status = 'confirmed' AND updated_at >= ?3) AS revenue_month`, t, t + warnDays * 86400, monthStart);
     return r ?? {};
   }
 }
+
+export interface Plan { code: string; name: string; days: number; price_vnd: number; active: number; sort: number; updated_at: number | null }
 
 export const db = new Store();
 export const sessionCookie = COOKIE;

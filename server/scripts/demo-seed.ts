@@ -20,6 +20,19 @@ for (const u of users) {
   await db.createUser({ username: u.username, email: u.email, full_name: u.full_name, role: u.role, status: u.status, source: u.source ?? "admin",
     lock_reason: u.lock_reason ?? "", password_hash: await hashPassword(u.password), approved_at: u.status === "active" ? now : null });
 }
+await db.patchUser("admin", { access_kind: "staff" });
+// Hạn dùng: khách IB đã hết hạn + đang xin gia hạn, khách mua gói sắp hết hạn, 1 yêu cầu thanh toán chờ xác nhận
+const extra = [
+  { username: "khachhethan", email: "khachhethan@demo.local", full_name: "Võ Hết Hạn", password: "HetHan#2026", kind: "ib" as const, until: now - 2 * 86400, renew: true },
+  { username: "khachmua", email: "khachmua@demo.local", full_name: "Đỗ Mua Gói", password: "MuaGoi#2026", kind: "paid" as const, until: now + 3 * 86400, renew: false },
+];
+for (const u of extra) {
+  if (await db.findByEmail(u.email)) continue;
+  await db.createUser({ username: u.username, email: u.email, full_name: u.full_name, status: "active", source: "google", password_hash: await hashPassword(u.password),
+    approved_at: now, access_kind: u.kind, access_until: u.until, ib_broker: u.kind === "ib" ? "Vantage" : "", ib_account: u.kind === "ib" ? "36009999" : "" });
+  if (u.renew) await db.requestRenew(u.username);
+}
+if (!(await db.paymentsFor("khachmua")).length) await db.submitPayment("khachmua", "m1", "vietqr", "");
 await db.patchUser("khachcho", { claim_broker: "Vantage", claim_account: "36001234", claim_note: "đăng ký sàn bằng mail khác", claim_at: now });
 await db.importUsers([
   { email: "import1@demo.local", full_name: "Lê Nhập (chưa có mật khẩu)", broker: "Exness", account: "777" },
@@ -33,4 +46,6 @@ console.log(`
   Khách chờ duyệt khachcho@demo.local    Khach#2026   → màn hình chờ duyệt
   Khách bị khóa   khachkhoa@demo.local   Khoa#2026    → màn hình bị khóa
   Khách import    import1@demo.local     (chưa có)    → báo "chưa có mật khẩu"; admin cấp MK tạm ở tab Thành viên
+  Khách hết hạn   khachhethan@demo.local HetHan#2026  → màn hình "Hết hạn" (khách IB, đã xin gia hạn)
+  Khách mua gói   khachmua@demo.local    MuaGoi#2026  → còn 3 ngày, có thanh báo sắp hết hạn + mua gia hạn
 `);

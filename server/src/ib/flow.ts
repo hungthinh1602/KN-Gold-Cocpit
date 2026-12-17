@@ -43,6 +43,7 @@ export function notifyPending(u: Account, why: string, force = false) {
     `👤 ${esc(u.full_name || u.username)}`,
     `✉️ <code>${esc(u.email ?? "")}</code>`,
   ];
+  if (u.phone) lines.push(`📞 <code>${esc(u.phone)}</code>`);
   if (u.claim_broker || u.claim_account) lines.push(`🏦 ${esc(u.claim_broker || "?")} · TK <code>${esc(u.claim_account || "?")}</code>`);
   if (u.claim_note) lines.push(`📝 ${esc(u.claim_note)}`);
   if (u.lock_reason) lines.push(`⚠️ ${esc(u.lock_reason)}`);
@@ -70,6 +71,8 @@ export async function review(u: Account, why: "signup" | "claim" | "login"): Pro
     const v = verdict(c);
     if (v === "ok") {
       await db.patchUser(u.username, { ...ibFields(c), status: "active", lock_reason: "", approved_by: "auto:api", approved_at: Date.now() / 1000 });
+      // Chưa có hạn / đã hết hạn → cấp 1 kỳ khách IB. Còn hạn (vd khách bị khóa rồi quay lại) → giữ nguyên.
+      if (!u.access_until || u.access_until < Date.now() / 1000) await db.grantAccess(u.username, "ib", config.access.days(), "auto:api", `${c.broker} ${c.account}`.trim());
       await db.log("auto:api", "approve", u.username, `${c.broker} ${c.account}`.trim());
       return (await db.getUser(u.username)) ?? u;
     }
@@ -103,7 +106,14 @@ export async function recheckOnce(limit = 30) {
       const v = verdict(c);
       if (v === "unknown") break;                    // API lỗi → dừng vòng này, không khóa nhầm ai
       checked++;
-      if (v === "ok") await db.patchUser(u.username, ibFields(c));
+      if (v === "ok") {
+        await db.patchUser(u.username, ibFields(c));
+        // Khách IB còn giao dịch, sắp hết hạn (≤ 3 ngày) hoặc đã hết hạn → tự gia hạn 1 kỳ.
+        if (u.access_kind === "ib" && (u.access_until ?? 0) < Date.now() / 1000 + 3 * 86400) {
+          await db.grantAccess(u.username, "ib", config.access.days(), "auto:api", "Còn giao dịch");
+          await db.log("auto:api", "renew", u.username, c.lastTrade ?? "");
+        }
+      }
       else {
         const reason = LOCK_REASON[v]();
         await db.patchUser(u.username, { ...ibFields(c), status: "locked", lock_reason: reason });
