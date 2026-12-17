@@ -43,6 +43,7 @@ export function notifyPending(u: Account, why: string, force = false) {
     `👤 ${esc(u.full_name || u.username)}`,
     `✉️ <code>${esc(u.email ?? "")}</code>`,
   ];
+  if (u.phone) lines.push(`📞 <code>${esc(u.phone)}</code>`);
   if (u.claim_broker || u.claim_account) lines.push(`🏦 ${esc(u.claim_broker || "?")} · TK <code>${esc(u.claim_account || "?")}</code>`);
   if (u.claim_note) lines.push(`📝 ${esc(u.claim_note)}`);
   if (u.lock_reason) lines.push(`⚠️ ${esc(u.lock_reason)}`);

@@ -11,6 +11,7 @@ import { knRank, parseKn, parseSignal, type KnEvent, type KnMessage } from "./pa
 import { PIP_SIZE, type Order } from "./types.js";
 import { signalStats, type StatsOptions } from "./stats.js";
 import { db } from "../db/store.js";
+import { startTgFeed, type TgSignal } from "./tgfeed.js";
 import { notifyOrders, primeOrderNotify, telegramStatus } from "../notify/telegram.js";
 
 const FILE = "orders.json";
@@ -196,6 +197,32 @@ export function addSignal(raw: string, opts: { test?: boolean } = {}): string {
   return `đã nhận lệnh ${o.id}`;
 }
 
+/**
+ * Tín hiệu đọc từ kênh Telegram (orders/tgfeed.ts) → Lệnh Live. Theo dõi bằng nến M1 như lệnh TradingView thường.
+ * "NOW" = vào ngay tại giá trong tin. Cùng uid (tin gửi lại) → bỏ qua. Không đẩy ngược lên Telegram (tránh lặp tin trong kênh).
+ */
+export function addTgSignal(s: TgSignal, meta: { uid: string; ts: number; raw: string; test?: boolean }): string {
+  const dup = orders.find((o) => o.uid === meta.uid);
+  if (dup) return `đã có lệnh ${dup.id} (tin gửi lại — bỏ qua)`;
+  const label = s.kind === "NOW" ? "Market" : s.kind === "LIMIT" ? `${s.side === "BUY" ? "Buy" : "Sell"} Limit` : `${s.side === "BUY" ? "Buy" : "Sell"} Stop`;
+  const o: Order = {
+    id: `${vnStamp()}-${orders.length % 1000}`, src: "tg", kind: label, indi: `MT5${s.seq ? ` #${s.seq}` : ""}`, side: s.side, tf: "", symbol: s.symbol, test: !!meta.test,
+    entries: [s.entry], filled: [false], sl: s.sl, tps: s.tps, pip: PIP_SIZE, uid: meta.uid,
+    recv_ts: meta.ts, raw: meta.raw.slice(0, 1000), state: "pending", fill_bar_t: null, last_t: null,
+    tp_hit: 0, pip50: false, pip100: false, mfe: 0, mae: 0, cur_pip: null, result: null, close_pip: null,
+    events: [], status: "", status_text: "",
+  };
+  orderEvent(o, "NEW", s.kind === "NOW" ? "Lệnh thị trường (theo tin kênh)" : "⏳ Chờ khớp Entry");
+  if (s.kind === "NOW") {
+    o.filled = [true];
+    o.state = "open";
+    orderEvent(o, "ENTRY1", `🎯 Khớp giá thị trường ${f2(s.entry)}`, s.entry);
+  }
+  orders.push(o);
+  save();
+  return `đã nhận lệnh ${o.id} (${label} ${s.symbol} ${f2(s.entry)})`;
+}
+
 /** Soi nến M1 cho các lệnh đang chờ/chạy (KHÔNG gồm lệnh theo tin TradingView — lệnh đó chỉ đổi theo tin). */
 async function ordersTick(): Promise<boolean> {
   const active = orders.filter((o) => isActive(o) && o.feed !== "tv");
@@ -255,6 +282,7 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`quá ${ms / 1000}s không phản hồi`)), ms))]);
 
 export function startOrders() {
+  startTgFeed((s, meta) => addTgSignal(s, meta));          // đọc kênh Telegram khi admin đã bật (Quản trị → Kết nối MT5)
   let lastSave = 0;
   const run = async () => {
     try {

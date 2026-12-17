@@ -60,7 +60,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   <h2 id="w-title"></h2><p><span id="w-badge" class="badge"></span></p>
   <p id="w-text" class="muted"></p>
   <div id="w-claim" class="box" hidden></div>
-  <details id="w-form-wrap"><summary>Gửi thông tin tài khoản sàn để được duyệt nhanh hơn</summary>
+  <details id="w-form-wrap" open><summary>Tôi đã mở tài khoản sàn qua link KN: gửi thông tin để được duyệt nhanh hơn</summary>
     <form id="f-claim"><label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
       <label>Số tài khoản / userId <span id="acc-req" class="muted"></span></label><input name="account" maxlength="40" inputmode="numeric">
       <label>Ghi chú (không bắt buộc)</label><textarea name="note" maxlength="300" placeholder="Ví dụ: đăng ký sàn bằng email khác, tên Telegram…"></textarea>
@@ -68,9 +68,14 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   </details>
   <p id="m-wait" class="msg" role="status"></p>
   <div class="row"><a id="ib-link" class="btn ghost" target="_blank" rel="noopener" hidden>🏦 Mở tài khoản qua link KN</a><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a></div>
-  <details id="w-outside"><summary>Tôi không mở tài khoản sàn qua link KN</summary>
-    <p id="w-outside-text" class="muted" style="margin:8px 0 0"></p>
-    <div class="row"><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Nhắn admin</a><button class="ghost" id="w-buy" type="button">💳 Mua gói</button></div>
+  <details id="w-outside" open><summary>Tôi là khách ngoài (chưa mở tài khoản sàn qua link KN)</summary>
+    <p id="w-outside-text" class="muted" style="margin:8px 0 0">Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.</p>
+    <form id="f-outside"><label>Họ tên</label><input name="full_name" maxlength="80" required>
+      <label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required placeholder="Để admin liên hệ bạn">
+      <label>Ghi chú (không bắt buộc)</label><textarea name="note" maxlength="300" placeholder="Bạn biết KN qua ai, muốn dùng để làm gì…"></textarea>
+      <button class="primary">Gửi cho admin duyệt</button></form>
+    <p id="m-outside" class="msg" role="status"></p>
+    <div class="row"><button class="ghost" id="w-buy" type="button" hidden>💳 Mua gói</button></div>
   </details>
   <div class="row"><button class="ghost" id="recheck" type="button">↻ Kiểm tra lại</button><button class="ghost logout" type="button">Đăng xuất</button></div>
 </section>
@@ -137,8 +142,9 @@ function route(u) {
   $("#w-outside").hidden = locked;
   $("#w-buy").hidden = !CFG.payments;
   $("#w-outside-text").textContent = CFG.payments
-    ? "Bạn có thể nhắn admin để được xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản."
-    : "Nhắn admin qua Telegram để được mở tài khoản. Admin duyệt xong là trang tự chuyển vào.";
+    ? "Gửi thông tin liên hệ để admin xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản."
+    : "Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.";
+  if (u.full_name && !$("#f-outside").full_name.value) $("#f-outside").full_name.value = u.full_name;
   show("v-wait");
   startPoll();
 }
@@ -279,6 +285,16 @@ $("#f-change").onsubmit = function (e) {
   });
 };
 
+$("#f-outside").onsubmit = function (e) {
+  e.preventDefault();
+  var f = new FormData(e.target);
+  say($("#m-outside"), "Đang gửi…", true);
+  api("/api/auth/claim", { outside: true, full_name: f.get("full_name"), phone: f.get("phone"), note: f.get("note") }).then(function (d) {
+    if (!d.ok) { say($("#m-outside"), d.error || "Không gửi được"); return; }
+    if (d.user.status === "active" && d.user.access_ok) { location.replace("/"); return; }
+    say($("#m-outside"), "Đã gửi cho admin. Admin sẽ liên hệ và duyệt sớm — trang tự chuyển khi xong.", true); route(d.user);
+  });
+};
 $("#broker").onchange = function () {
   var need = this.value === "VT Markets" || this.value === "HFM";
   $("#acc-req").textContent = need ? "(bắt buộc với sàn này)" : "(nếu có)";

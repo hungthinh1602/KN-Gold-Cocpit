@@ -15,7 +15,7 @@ type Grant = { id: number; kind: string; days: number; from_ts: number; until_ts
 type Payment = { payment_id: string; username: string; plan: string; amount_vnd: number; method: string; status: string; created_at: number };
 type Log = { id: number; ts: number; actor: string; action: string; target: string; detail: string };
 type Stats = Record<string, number>;
-type Tab = "pending" | "access" | "users" | "import" | "payments" | "plans" | "logs";
+type Tab = "pending" | "access" | "users" | "import" | "mt5" | "payments" | "plans" | "logs";
 
 async function get<T>(url: string): Promise<T> { const r = await fetch(url, { credentials: "same-origin" }); const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Không tải được dữ liệu"); return d; }
 async function post<T = Record<string, unknown>>(url: string, data: unknown): Promise<T> { const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(data) }); const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Không lưu được"); return d; }
@@ -49,7 +49,8 @@ function PendingRow({ u, onDone, onError }: { u: User; onDone: () => void; onErr
   const t = useT();
   const [broker, setBroker] = useState(u.claim_broker || "");
   const [account, setAccount] = useState(u.claim_account || "");
-  const [kind, setKind] = useState<"ib" | "manual">("ib");
+  const outside = (u.claim_note ?? "").startsWith("[Khách ngoài]");
+  const [kind, setKind] = useState<"ib" | "manual">(outside ? "manual" : "ib");
   const [days, setDays] = useState(30);
   async function approve() {
     try { await post("/api/admin/users/approve", { username: u.username, ib_broker: broker, ib_account: account, kind, days }); onDone(); } catch (e) { onError((e as Error).message); }
@@ -61,7 +62,7 @@ function PendingRow({ u, onDone, onError }: { u: User; onDone: () => void; onErr
   }
   return <tr>
     <td><Who u={u} /></td>
-    <td>{u.claim_broker || u.claim_account ? <>{u.claim_broker || "?"} · {u.claim_account || "?"}</> : <span className="dim">—</span>}{u.claim_note && <small>📝 {u.claim_note}</small>}</td>
+    <td>{outside && <b className="left-warn">{t("Khách ngoài", "Outside guest")}</b>}{u.phone && <div>📞 {u.phone}</div>}{u.claim_broker || u.claim_account ? <>{u.claim_broker || "?"} · {u.claim_account || "?"}</> : outside ? null : <span className="dim">—</span>}{u.claim_note && <small style={{ whiteSpace: "normal" }}>📝 {u.claim_note}</small>}</td>
     <td>{date(u.claim_at || u.created_at)}<small>{u.source}</small></td>
     <td><div className="approve-form">
       <select value={broker} onChange={(e) => setBroker(e.target.value)}><option value="">{t("Sàn", "Broker")}</option>{BROKERS.map((b) => <option key={b}>{b}</option>)}</select>
@@ -198,6 +199,77 @@ function AccessTab({ initial, onError, payOn }: { initial: string; onError: (m: 
   </div>;
 }
 
+type Feed = {
+  enabled: boolean; chat_id: string; has_token: boolean; own_token: boolean; running: boolean; last_poll: number | null; last_error: string;
+  received: number; accepted: number; chats: { id: string; title: string }[];
+  recent: { ts: number; chat_title: string; ok: boolean; note: string; text: string }[];
+};
+type TestResult = { ok: boolean; error?: string; added?: string; signal?: { symbol: string; side: string; kind: string; entry: number; entry2: number | null; sl: number; tps: number[]; seq: string; day: string } };
+
+/** Kết nối MT5: đọc tín hiệu lệnh từ kênh Telegram (EA MT5 bắn vào kênh) rồi đưa lên Lệnh Live. */
+function Mt5Tab({ onError }: { onError: (m: string) => void }) {
+  const t = useT();
+  const [f, setF] = useState<Feed | null>(null);
+  const [token, setToken] = useState(""); const [chat, setChat] = useState("");
+  const [bot, setBot] = useState<{ username: string; webhook: string } | null>(null);
+  const [msg, setMsg] = useState("");
+  const [sample, setSample] = useState("XAUUSD SELL LIMIT\nEntry vùng: 3694.00\nSL 3709.00\nTP 3664.00\n2026.12.17 - #11");
+  const [test, setTest] = useState<TestResult | null>(null);
+  async function load() {
+    try { const d = await get<Feed>("/api/admin/mt5-feed"); setF(d); setChat((c) => c || d.chat_id); }
+    catch (e) { onError((e as Error).message); }
+  }
+  useEffect(() => { void load(); const id = setInterval(() => void load(), 5000); return () => clearInterval(id); }, []);
+  async function save(body: Record<string, unknown>, ok: string) {
+    setMsg("");
+    try {
+      const d = await post<{ bot?: { username: string; webhook: string } | null }>("/api/admin/mt5-feed", body);
+      if (d.bot) setBot(d.bot);
+      setToken(""); setMsg(ok); await load();
+    } catch (e) { onError((e as Error).message); }
+  }
+  async function run(add: boolean) {
+    try { setTest(await post<TestResult>("/api/admin/mt5-feed/test", { text: sample, add })); } catch (e) { onError((e as Error).message); }
+  }
+  if (!f) return <p className="hint">…</p>;
+  const ready = f.has_token && f.chat_id;
+  const status = !f.enabled ? t("Đang tắt", "Off") : f.last_error ? t("Lỗi", "Error") : f.running && f.last_poll && Date.now() / 1000 - f.last_poll < 90 ? t("Đang nghe kênh", "Listening") : t("Đang khởi động…", "Starting…");
+  return <div className="mt5-tab">
+    <p className="hint">{t("EA / bot MT5 của anh đang bắn lệnh vào kênh Telegram. Bot của web được thêm làm quản trị viên của kênh sẽ đọc các tin đó và đưa lên tab Lệnh Live, rồi theo dõi Entry / SL / TP bằng giá MT5 trên máy chủ.", "Your MT5 EA posts signals to a Telegram channel. The web's bot, added as a channel admin, reads those posts and adds them to Live Orders, tracking Entry / SL / TP with the server's MT5 prices.")}</p>
+    <div className="stat-grid"><div className="stat-card"><span>{t("Trạng thái", "Status")}</span><b>{status}</b></div>
+      <div className="stat-card"><span>{t("Tin đã đọc", "Posts read")}</span><b>{f.received}</b></div>
+      <div className="stat-card"><span>{t("Lệnh đã nhận", "Signals added")}</span><b>{f.accepted}</b></div>
+      <div className="stat-card"><span>{t("Lần đọc cuối", "Last poll")}</span><b>{f.last_poll ? new Date(f.last_poll * 1000).toLocaleTimeString("vi-VN") : "—"}</b></div></div>
+    {f.last_error && <p className="err">{f.last_error}</p>}
+    {bot?.webhook && <p className="err">{t(`Bot này đang gắn webhook (${bot.webhook}) nên không đọc được tin. Dùng bot khác hoặc gỡ webhook.`, `This bot has a webhook set (${bot.webhook}) so it cannot read posts. Use another bot or remove the webhook.`)}</p>}
+    <h3>{t("1. Bot Telegram", "1. Telegram bot")}</h3>
+    <p className="hint">{t("Tạo bot mới với @BotFather (khuyên dùng, riêng cho việc đọc tin), lấy token, rồi thêm bot vào kênh với quyền quản trị viên. Không nhập thì dùng bot gửi tín hiệu hiện có (TELEGRAM_BOT_TOKEN).", "Create a new bot with @BotFather (recommended), copy the token, then add the bot to the channel as an admin. Leave empty to reuse the existing sender bot (TELEGRAM_BOT_TOKEN).")}</p>
+    <div className="access-tools"><input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={f.own_token ? t("Đã lưu token (nhập để thay)", "Token saved (type to replace)") : f.has_token ? t("Đang dùng bot gửi tín hiệu hiện có", "Using the existing sender bot") : "123456:ABC…"} style={{ minWidth: 300 }} />
+      <button disabled={!token.trim()} onClick={() => void save({ token }, t("Đã lưu token bot.", "Bot token saved."))}>{t("Lưu token", "Save token")}</button>
+      {f.own_token && <button className="danger" onClick={() => void save({ clear_token: true }, t("Đã xóa token riêng.", "Own token removed."))}>{t("Xóa token", "Remove token")}</button>}
+      {bot && <span className="hint">@{bot.username}</span>}</div>
+    <h3>{t("2. Kênh Telegram", "2. Telegram channel")}</h3>
+    <div className="access-tools"><input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="-100123456789" style={{ minWidth: 220 }} />
+      <button onClick={() => void save({ chat_id: chat }, t("Đã lưu kênh.", "Channel saved."))}>{t("Lưu kênh", "Save channel")}</button></div>
+    {f.chats.length > 0 ? <p className="hint">{t("Kênh bot đã thấy (bấm để chọn):", "Channels the bot has seen (tap to pick):")} {f.chats.map((c) => <button key={c.id} className="chip" onClick={() => { setChat(c.id); void save({ chat_id: c.id }, t("Đã lưu kênh.", "Channel saved.")); }}>{c.title} <small>{c.id}</small></button>)}</p>
+      : <p className="hint">{t("Chưa thấy kênh nào. Sau khi bật bên dưới và thêm bot vào kênh, đợi tin lệnh kế tiếp (hoặc đăng 1 tin bất kỳ vào kênh) — tên kênh sẽ hiện ở đây để bấm chọn.", "No channel seen yet. Enable below, add the bot to the channel and wait for the next post — the channel appears here to pick.")}</p>}
+    <h3>{t("3. Bật đọc tin", "3. Turn on")}</h3>
+    <div className="access-tools"><label><input type="checkbox" checked={f.enabled} disabled={!ready && !f.enabled} onChange={(e) => void save({ enabled: e.target.checked }, e.target.checked ? t("Đã bật.", "Enabled.") : t("Đã tắt.", "Disabled."))} /> {t("Đọc tín hiệu từ kênh và đưa lên Lệnh Live", "Read signals from the channel into Live Orders")}</label>
+      {!f.has_token && <span className="hint">{t("(cần token bot)", "(bot token needed)")}</span>}{f.has_token && !f.chat_id && <span className="hint">{t("(cần chọn kênh)", "(pick a channel)")}</span>}</div>
+    {msg && <p className="account-msg">{msg}</p>}
+    <h3>{t("Thử đọc tin mẫu", "Try a sample post")}</h3>
+    <textarea value={sample} onChange={(e) => setSample(e.target.value)} rows={5} style={{ width: "100%" }} />
+    <div className="access-tools"><button onClick={() => void run(false)}>{t("Xem hệ thống đọc ra gì", "Preview parse")}</button><button onClick={() => void run(true)}>{t("Thêm thử vào Lệnh Live (đánh dấu TEST)", "Add to Live Orders as TEST")}</button></div>
+    {test && (test.ok && test.signal
+      ? <p className="account-msg">{test.signal.symbol} {test.signal.side} {test.signal.kind} · Entry {test.signal.entry}{test.signal.entry2 ? `–${test.signal.entry2}` : ""} · SL {test.signal.sl} · TP {test.signal.tps.join(" / ")}{test.signal.seq ? ` · #${test.signal.seq}` : ""}{test.added ? ` — ${test.added}` : ""}</p>
+      : <p className="err">{test.error}</p>)}
+    <h3>{t("Tin gần đây", "Recent posts")}</h3>
+    <div className="table-wrap"><table><thead><tr><th>{t("Lúc", "When")}</th><th>{t("Kết quả", "Result")}</th><th>{t("Nội dung", "Text")}</th></tr></thead>
+      <tbody>{f.recent.map((r, i) => <tr key={i}><td>{date(r.ts)}</td><td className={r.ok ? "left-ok" : "left-warn"}>{r.ok ? "✅ " : "⚠ "}{r.note}</td><td style={{ whiteSpace: "pre-wrap", maxWidth: 420 }}>{r.text}</td></tr>)}</tbody></table>
+      {f.recent.length === 0 && <p className="empty-state">{t("Chưa có tin nào.", "No posts yet.")}</p>}</div>
+  </div>;
+}
+
 function PlansTab({ onError }: { onError: (m: string) => void }) {
   const t = useT();
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -306,6 +378,7 @@ export function AdminPage() {
       <button aria-pressed={tab === "access"} onClick={() => setTab("access")}>{t("Hạn dùng", "Access")}{stats.renew_requests ? ` (${stats.renew_requests})` : ""}</button>
       <button aria-pressed={tab === "users"} onClick={() => setTab("users")}>{t("Thành viên", "Members")}</button>
       <button aria-pressed={tab === "import"} onClick={() => setTab("import")}>{t("Nhập danh sách", "Import")}</button>
+      <button aria-pressed={tab === "mt5"} onClick={() => setTab("mt5")}>{t("Kết nối MT5", "MT5")}</button>
       {payOn && <button aria-pressed={tab === "payments"} onClick={() => setTab("payments")}>{t("Thanh toán", "Payments")}{stats.vip_pending ? ` (${stats.vip_pending})` : ""}</button>}
       {payOn && <button aria-pressed={tab === "plans"} onClick={() => setTab("plans")}>{t("Gói", "Plans")}</button>}
       <button aria-pressed={tab === "logs"} onClick={() => setTab("logs")}>{t("Nhật ký", "Log")}</button>
@@ -329,6 +402,8 @@ export function AdminPage() {
     {tab === "import" && <ImportTab onDone={() => void refresh()} />}
 
     {tab === "access" && <AccessTab initial={initialView === "renew" ? "renew" : ""} onError={setError} payOn={payOn} />}
+
+    {tab === "mt5" && <Mt5Tab onError={setError} />}
 
     {tab === "plans" && <PlansTab onError={setError} />}
 

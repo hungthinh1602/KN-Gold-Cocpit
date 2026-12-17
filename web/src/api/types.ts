@@ -109,7 +109,7 @@ export type OrderState = "pending" | "open" | "closed" | "cancelled";
 export interface OrderEvent { ts: number; code: string; text: string; price: number | null }
 
 export interface Order {
-  id: string; src?: "mt5"; ticket?: number; volume?: number; profit?: number;
+  id: string; src?: "mt5" | "tg"; kind?: string; ticket?: number; volume?: number; profit?: number;
   indi: string; side: "BUY" | "SELL"; tf: string; test: boolean;
   entries: number[]; filled: boolean[]; sl: number | null; tps: number[];
   recv_ts: number; state: OrderState; tp_hit: number; pip50: boolean; pip100: boolean;

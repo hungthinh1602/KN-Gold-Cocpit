@@ -5,6 +5,8 @@
 import { Router, type Request, type Response } from "express";
 import { config } from "../config.js";
 import { ACCESS_KINDS, db, isEmail, publicUser, sessionCookie, STATUSES, type AccessKind, type ImportRow, type Session, type Status } from "../db/store.js";
+import { addTgSignal } from "../orders/service.js";
+import { checkBot, feedConfig, feedStatus, feedToken, feedTokenIsOwn, parseTgSignal, saveFeedConfig, saveFeedToken } from "../orders/tgfeed.js";
 import { notifyPayment, notifyRenewRequest, sendDigest } from "../access/service.js";
 import { verifyGoogleIdToken } from "../auth/google.js";
 import { review, recheckOnce } from "../ib/flow.js";
@@ -195,13 +197,23 @@ accountRouter.post("/api/auth/claim", asyncRoute(async (req, res) => {
   if (s.status === "active") { res.json({ ok: true, user: publicUser((await db.getUser(s.username))!) }); return; }
   const broker = String(req.body?.broker ?? "").trim();
   const account = String(req.body?.account ?? "").trim().slice(0, 40);
-  const note = String(req.body?.note ?? "").trim().slice(0, 300);
+  let note = String(req.body?.note ?? "").trim().slice(0, 300);
+  const outside = Boolean(req.body?.outside);
+  if (outside) {
+    // Khách ngoài: gửi thông tin liên hệ để admin xem xét (không cần tài khoản sàn).
+    const phone = String(req.body?.phone ?? "").trim().slice(0, 60);
+    const name = String(req.body?.full_name ?? "").trim().slice(0, 80);
+    if (name.length < 2) { res.status(400).json({ error: "Vui lòng nhập họ tên" }); return; }
+    if (phone.length < 5) { res.status(400).json({ error: "Vui lòng nhập số điện thoại / Zalo / Telegram để admin liên hệ" }); return; }
+    note = `[Khách ngoài] ${note}`.trim();
+    await db.patchUser(s.username, { full_name: name, phone });
+  }
   if (broker && !(BROKERS as readonly string[]).includes(broker)) { res.status(400).json({ error: "Sàn không hợp lệ" }); return; }
-  if ((broker === "VT Markets" || broker === "HFM") && !account) { res.status(400).json({ error: `${broker} cần số tài khoản / userId` }); return; }
+  if (!outside && (broker === "VT Markets" || broker === "HFM") && !account) { res.status(400).json({ error: `${broker} cần số tài khoản / userId` }); return; }
   const user = await db.getUser(s.username);
   if (!user) { res.status(401).json({ error: "Chưa đăng nhập" }); return; }
   if (user.claim_at && Date.now() / 1000 - user.claim_at < 60) { res.status(429).json({ error: "Vừa gửi xong — đợi 1 phút rồi thử lại" }); return; }
-  await db.patchUser(user.username, { claim_broker: broker, claim_account: account, claim_note: note, claim_at: Date.now() / 1000, ...(user.status === "locked" ? { status: "pending" } : {}) });
+  await db.patchUser(user.username, { claim_broker: outside ? "" : broker, claim_account: outside ? "" : account, claim_note: note, claim_at: Date.now() / 1000, ...(user.status === "locked" ? { status: "pending" } : {}) });
   const updated = await review((await db.getUser(user.username))!, "claim");
   res.json({ ok: true, user: publicUser(updated) });
 }));
@@ -443,6 +455,57 @@ accountRouter.post("/api/admin/plans", asyncRoute(async (req, res) => {
     await db.log(actor(req), "plan", code, JSON.stringify(req.body ?? {}).slice(0, 300));
     res.json({ ok: true, code });
   } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+}));
+
+// ───────────────────────────── kết nối MT5 (tín hiệu từ kênh Telegram) ─────────────────────────────
+
+const feedView = () => {
+  const cfg = feedConfig();
+  return {
+    enabled: cfg.enabled, chat_id: cfg.chat_id, has_token: Boolean(feedToken()), own_token: feedTokenIsOwn(),
+    running: feedStatus.running, last_poll: feedStatus.lastPoll || null, last_error: feedStatus.lastErr,
+    received: feedStatus.received, accepted: feedStatus.accepted, recent: feedStatus.recent,
+    chats: [...feedStatus.chats].map(([id, title]) => ({ id, title })),
+  };
+};
+accountRouter.get("/api/admin/mt5-feed", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  res.json(feedView());
+}));
+/** Lưu cấu hình: { token?, clear_token?, chat_id?, enabled? }. Token chỉ ghi vào file trên máy chủ, không trả lại cho web. */
+accountRouter.post("/api/admin/mt5-feed", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const b = req.body ?? {};
+  let bot: { username: string; name: string; webhook: string } | null = null;
+  const token = typeof b.token === "string" ? b.token.trim() : "";
+  if (token) {
+    if (!/^\d{6,}:[\w-]{30,}$/.test(token)) { res.status(400).json({ error: "Token bot không đúng dạng (123456:ABC…) — lấy từ @BotFather" }); return; }
+    try { bot = await checkBot(token); } catch (e) { res.status(400).json({ error: `Telegram từ chối token: ${(e as Error).message}` }); return; }
+    saveFeedToken(token);
+  } else if (b.clear_token) saveFeedToken("");
+  const patch: { enabled?: boolean; chat_id?: string } = {};
+  if (typeof b.chat_id === "string") {
+    const id = b.chat_id.trim();
+    if (id && !/^-?\d{5,}$/.test(id)) { res.status(400).json({ error: "Id kênh là dãy số dạng -100123456789" }); return; }
+    patch.chat_id = id;
+  }
+  if (typeof b.enabled === "boolean") patch.enabled = b.enabled;
+  if (Object.keys(patch).length) saveFeedConfig(patch);
+  if (patch.enabled && !feedToken()) { saveFeedConfig({ enabled: false }); res.status(400).json({ error: "Chưa có token bot" }); return; }
+  await db.log(actor(req), "mt5_feed", "", `${token ? "đổi token " : ""}${JSON.stringify(patch)}`);
+  let check = null as null | { username: string; name: string; webhook: string };
+  if (!bot && feedToken()) { try { check = await checkBot(feedToken()); } catch { /* hiện ở last_error */ } }
+  res.json({ ok: true, bot: bot ?? check, ...feedView() });
+}));
+/** Dán thử 1 tin → xem hệ thống đọc ra gì. add=true → thêm thật vào Lệnh Live (đánh dấu TEST). */
+accountRouter.post("/api/admin/mt5-feed/test", asyncRoute(async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const text = String(req.body?.text ?? "").slice(0, 3000);
+  let sig = null as ReturnType<typeof parseTgSignal>;
+  try { sig = parseTgSignal(text); } catch (e) { res.json({ ok: false, error: (e as Error).message }); return; }
+  if (!sig) { res.json({ ok: false, error: "Không phải tin lệnh: cần có BUY/SELL LIMIT|STOP|NOW, Entry, SL, TP" }); return; }
+  const added = req.body?.add ? addTgSignal(sig, { uid: `tg|test|${Date.now()}`, ts: Date.now() / 1000, raw: text, test: true }) : "";
+  res.json({ ok: true, signal: sig, added });
 }));
 
 accountRouter.get("/api/permissions", asyncRoute(async (req, res) => {

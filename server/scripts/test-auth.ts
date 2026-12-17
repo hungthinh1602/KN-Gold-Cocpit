@@ -333,7 +333,17 @@ process.env.PAYMENTS_ENABLED = "1";
 // 19. Khách ngoài admin cho dùng thử
 const free = new Client();
 r = await free.post("/api/auth/google", { credential: googleToken("free@gmail.com", { sub: "sub-free" }) });
-r = await boss.post("/api/admin/users/approve", { username: r.d.user.username, kind: "manual", days: 7 });
+const freeName = r.d.user.username as string;
+r = await free.post("/api/auth/claim", { outside: true, full_name: "", phone: "" });
+check("khách ngoài: thiếu họ tên / liên hệ → lỗi", r.status === 400, r.d);
+n = telegram.length;
+r = await free.post("/api/auth/claim", { outside: true, full_name: "Khách Ngoài", phone: "0901234567", note: "biết KN qua anh Nam" });
+await waitTgText(n, "0901234567");
+check("khách ngoài gửi form liên hệ → vẫn pending, lưu họ tên + SĐT + ghi chú", r.d.ok && r.d.user.status === "pending" && r.d.user.full_name === "Khách Ngoài", r.d.user);
+const fu = await db.getUser(freeName);
+check("hồ sơ có phone, claim_note gắn nhãn khách ngoài, không có sàn", fu?.phone === "0901234567" && fu.claim_note.startsWith("[Khách ngoài]") && fu.claim_broker === "", fu?.claim_note);
+check("Telegram báo admin kèm SĐT", tgSince(n).some((m) => m.text.includes("0901234567") && m.text.includes("Khách ngoài")));
+r = await boss.post("/api/admin/users/approve", { username: freeName, kind: "manual", days: 7 });
 r = await free.get("/api/auth/me");
 check("admin duyệt khách ngoài 7 ngày → manual", r.d.user.access_kind === "manual" && r.d.user.days_left === 7 && (await free.get("/api/secret")).status === 200, r.d.user);
 check("loại khách sai → lỗi", (await boss.post("/api/admin/users/approve", { username: "free", kind: "vip" })).status === 400);
