@@ -77,6 +77,15 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
 
 export function accountPage(_req: Request, res: Response) { res.type("html").send(ACCOUNT_PAGE); }
 
+/**
+ * GET /dang-nhap — cửa vào bằng mật khẩu chung (web_password.txt / GOLD_WEB_PASS), giữ làm đường dự phòng cho admin
+ * kể cả khi đã bật tài khoản thành viên. Không có mật khẩu chung → chuyển sang /auth.
+ */
+export function sharedLoginPage(_req: Request, res: Response) {
+  if (config.webPassword()) res.type("html").send(loginHtml());
+  else res.redirect(302, db.configured ? "/auth" : "/");
+}
+
 /** POST /login — form đăng nhập. Sai mật khẩu chờ 1.5s (chống dò). */
 export async function loginHandler(req: Request, res: Response) {
   const pw = config.webPassword();

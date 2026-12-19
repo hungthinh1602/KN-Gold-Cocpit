@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
-import { accountPage, loginHandler, requireAuth } from "./auth/auth.js";
+import { accountPage, loginHandler, requireAuth, sharedLoginPage } from "./auth/auth.js";
 import { accountRouter } from "./routes/accounts.js";
 import { db } from "./db/store.js";
 import { apiRouter } from "./routes/api.js";
@@ -52,6 +52,7 @@ app.use(publicRouter(webDist));                                // trang giới t
 app.use(express.json({ limit: "200kb" }));
 app.get("/auth", accountPage);
 app.use(accountRouter);                                        // các route tài khoản tự kiểm tra session/role
+app.get("/dang-nhap", sharedLoginPage);                        // mật khẩu chung — cửa dự phòng cho admin
 app.post("/login", express.urlencoded({ extended: false }), loginHandler);
 app.use(requireAuth);                                          // mọi thứ sau đây cần đăng nhập
 app.use("/api", marketRouter);
