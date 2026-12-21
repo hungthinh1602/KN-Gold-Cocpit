@@ -22,6 +22,8 @@
   border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 .theme-btn:hover { border-color: var(--gold); color: var(--gold); }
 * { box-sizing: border-box; }
+/* Trình duyệt trong app (Zalo, Facebook…) hay tự phóng to chữ → giữ đúng cỡ chữ đã thiết kế */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: "IBM Plex Sans", system-ui, sans-serif; line-height: 1.5; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 16px 60px; }
 
@@ -55,6 +57,17 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "IBM P
 .tab { flex: 1; font-family: "Archivo", sans-serif; font-weight: 700; font-size: .9rem; border: 0; background: transparent; color: var(--dim); padding: 10px; border-radius: 8px; cursor: pointer; letter-spacing: .02em; }
 .tab:hover { color: var(--text); }
 .tab[aria-pressed="true"] { background: var(--surface); color: var(--gold); box-shadow: 0 1px 4px var(--shadow); }
+.tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; min-width: 0; }
+.tab-short { display: none; }
+/* Điện thoại: biểu tượng trên, tên ngắn dưới — 5 tab vừa một hàng, không gãy chữ, không tràn */
+@media (max-width: 640px) {
+  .tabs { gap: 2px; padding: 3px; position: sticky; top: 0; z-index: 30; }
+  .tab { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 6px 2px; font-family: "IBM Plex Sans", system-ui, sans-serif;
+    font-size: .7rem; font-weight: 600; letter-spacing: 0; overflow: hidden; }
+  .tab-ic { font-size: 1.05rem; line-height: 1.2; }
+  .tab-long { display: none; }
+  .tab-short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
 
 /* thẻ lớn dùng chung */
 .master { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 8px 26px var(--shadow); margin-bottom: 22px; }
@@ -105,6 +118,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "IBM P
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 @media (max-width: 560px) {
   .hd { flex-wrap: wrap; row-gap: 8px; }
-  .hdtitle { flex: 1 1 0; min-width: 0; }
+  .hdtitle { flex: 1 1 0; min-width: 0; flex-direction: column; align-items: flex-start; }
+  .hdsep { display: none; }
   .hd-tools { width: 100%; justify-content: flex-end; }
 }

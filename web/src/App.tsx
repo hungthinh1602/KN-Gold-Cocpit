@@ -66,12 +66,12 @@ export function App() {
       <SessionBar />
       <NewsCountdown events={macro?.calendar} />
       {daysLeft != null && daysLeft <= 7 && <button type="button" className="expiry-bar" onClick={() => setPage("account")}>⏳ {t(`Tài khoản còn ${daysLeft} ngày sử dụng — bấm để gia hạn`, `${daysLeft} days of access left — tap to renew`)}</button>}
-      <div className="tabs">
-        <button type="button" className="tab" aria-pressed={page === "macro"} onClick={() => setPage("macro")}>{t("📊 VĨ MÔ", "📊 MACRO")}</button>
-        <button type="button" className="tab" aria-pressed={page === "ai"} onClick={() => setPage("ai")}>{t("🧠 AI PHÂN TÍCH", "🧠 AI ANALYSIS")}</button>
-        <button type="button" className="tab" aria-pressed={page === "stats"} onClick={() => setPage("stats")}>{t("📈 HIỆU SUẤT", "📈 PERFORMANCE")}</button>
-        <button type="button" className="tab" aria-pressed={page === "account"} onClick={() => setPage("account")}>{t("👤 TÀI KHOẢN", "👤 ACCOUNT")}</button>
-        {account?.role === "admin" && <button type="button" className="tab" aria-pressed={page === "admin"} onClick={() => setPage("admin")}>{t("⚙ QUẢN TRỊ", "⚙ ADMIN")}</button>}
+      <div className="tabs" role="tablist">
+        <Tab on={page === "macro"} go={() => setPage("macro")} icon="📊" label={t("VĨ MÔ", "MACRO")} short={t("Vĩ mô", "Macro")} />
+        <Tab on={page === "ai"} go={() => setPage("ai")} icon="🧠" label={t("AI PHÂN TÍCH", "AI ANALYSIS")} short={t("AI", "AI")} />
+        <Tab on={page === "stats"} go={() => setPage("stats")} icon="📈" label={t("HIỆU SUẤT", "PERFORMANCE")} short={t("Hiệu suất", "Stats")} />
+        <Tab on={page === "account"} go={() => setPage("account")} icon="👤" label={t("TÀI KHOẢN", "ACCOUNT")} short={t("Tài khoản", "Account")} />
+        {account?.role === "admin" && <Tab on={page === "admin"} go={() => setPage("admin")} icon="⚙" label={t("QUẢN TRỊ", "ADMIN")} short={t("Quản trị", "Admin")} />}
       </div>
 
       {page === "macro" ? <MacroPage data={macro} /> : page === "ai" ? <AiPage orders={orders} reloadOrders={loadOrders} /> : page === "stats" ? <StatsPage /> : page === "admin" ? <AdminPage /> : <AccountPage account={account} onLogout={logout} />}
@@ -81,5 +81,16 @@ export function App() {
       </p>
       <Toasts />
     </div>
+  );
+}
+
+/** Nút tab: màn hình rộng hiện "📊 VĨ MÔ"; điện thoại hiện biểu tượng ở trên + tên ngắn ở dưới (không gãy dòng, không tràn). */
+function Tab({ on, go, icon, label, short }: { on: boolean; go: () => void; icon: string; label: string; short: string }) {
+  return (
+    <button type="button" role="tab" className="tab" aria-pressed={on} aria-selected={on} aria-label={label} onClick={go}>
+      <span className="tab-ic" aria-hidden="true">{icon}</span>
+      <span className="tab-long">{label}</span>
+      <span className="tab-short" aria-hidden="true">{short}</span>
+    </button>
   );
 }
