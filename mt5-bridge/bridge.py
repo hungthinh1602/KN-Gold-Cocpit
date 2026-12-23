@@ -215,13 +215,61 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"error": str(e)}, 503)
 
 
+def _die(code, why):
+    """Thoát hẳn để CHAY-BRIDGE.bat bật lại cầu nối sạch (thay vì sống dở chết dở)."""
+    try:
+        print("Bridge tu khoi dong lai: %s" % why, flush=True)
+    finally:
+        os._exit(code)
+
+
+def _watchdog():
+    """Tự gọi /health mỗi 60s. Hết RAM (MemoryError) có thể làm cầu nối vẫn chạy nhưng không trả lời ai —
+    2 lần liền không trả lời thì tự thoát để được bật lại."""
+    import time
+    import urllib.request
+    fails = 0
+    time.sleep(90)
+    while True:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/health" % PORT, timeout=CALL_TIMEOUT + 20) as r:
+                r.read()
+            fails = 0
+        except urllib.error.HTTPError:
+            fails = 0                      # trả 503 (MT5 chưa sẵn) vẫn là còn sống
+        except MemoryError:
+            _die(4, "het RAM")
+        except Exception:
+            fails += 1
+            if fails >= 2:
+                _die(5, "khong tu tra loi /health")
+        time.sleep(60)
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+
+    # Hết RAM trong luồng phụ chỉ in "Exception ignored..." rồi treo → bắt lại và tự thoát.
+    def _unraisable(u):
+        if isinstance(u.exc_value, MemoryError):
+            _die(4, "het RAM (MemoryError)")
+        sys.__unraisablehook__(u)
+
+    def _thread_exc(a):
+        if issubclass(a.exc_type, MemoryError):
+            _die(4, "het RAM (MemoryError)")
+        threading.__excepthook__(a)
+
+    sys.unraisablehook = _unraisable
+    threading.excepthook = _thread_exc
+
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)   # chỉ nội bộ máy, không mở ra Internet
+    srv.daemon_threads = True
     print("MT5 bridge chay tai http://127.0.0.1:%d (%s)" % (PORT, ("TK %d" % WANT_LOGIN) if WANT_LOGIN else "nhan moi TK - che do demo"))
+    threading.Thread(target=_watchdog, daemon=True).start()
     srv.serve_forever()
 
 
