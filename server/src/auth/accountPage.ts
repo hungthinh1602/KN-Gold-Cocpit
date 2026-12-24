@@ -27,6 +27,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;text-align:left;font-size:14px}.kv span{color:#9ca3af}
 .who{display:flex;align-items:center;gap:10px;margin-bottom:14px}.who img{width:38px;height:38px;border-radius:50%}.who small{display:block;color:#9ca3af}
 [hidden]{display:none!important}details summary{cursor:pointer;color:#c7cbd1;font-size:14px;margin-top:6px}
+details.pick{border:1px solid #30343c;border-radius:10px;padding:10px 12px;margin-top:10px}details.pick[open]{border-color:#e5b53a}details.pick>summary{margin:0;font-weight:600;color:#e8e6e1}
 </style></head><body><main class="card">
 <h1>KN Coffee Trading</h1><p class="muted">Buồng Lái Vàng · dành cho khách thuộc hệ thống KN</p>
 
@@ -71,7 +72,8 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   <h2 id="w-title"></h2><p><span id="w-badge" class="badge"></span></p>
   <p id="w-text" class="muted"></p>
   <div id="w-claim" class="box" hidden></div>
-  <details id="w-form-wrap" open><summary>Tôi đã mở tài khoản sàn qua link KN: gửi thông tin để được duyệt nhanh hơn</summary>
+  <details id="w-form-wrap" class="pick" open><summary>✅ Tôi đã mở tài khoản sàn qua link KN</summary>
+    <p class="muted" style="margin:8px 0 0">Không cần số điện thoại. Chọn sàn và số tài khoản (nếu nhớ) để admin đối chiếu nhanh hơn.</p>
     <form id="f-claim"><label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
       <label>Số tài khoản / userId <span id="acc-req" class="muted"></span></label><input name="account" maxlength="40" inputmode="numeric">
       <label>Ghi chú (không bắt buộc)</label><textarea name="note" maxlength="300" placeholder="Ví dụ: đăng ký sàn bằng email khác, tên Telegram…"></textarea>
@@ -79,7 +81,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   </details>
   <p id="m-wait" class="msg" role="status"></p>
   <div class="row"><a id="ib-link" class="btn ghost" target="_blank" rel="noopener" hidden>🏦 Mở tài khoản qua link KN</a><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a></div>
-  <details id="w-outside" open><summary>Tôi là khách ngoài (chưa mở tài khoản sàn qua link KN)</summary>
+  <details id="w-outside" class="pick"><summary>Tôi là khách ngoài (chưa mở tài khoản sàn qua link KN)</summary>
     <p id="w-outside-text" class="muted" style="margin:8px 0 0">Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.</p>
     <form id="f-outside"><label>Họ tên</label><input name="full_name" maxlength="80" required>
       <label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required placeholder="Để admin liên hệ bạn">
@@ -318,6 +320,9 @@ $("#f-outside").onsubmit = function (e) {
     say($("#m-outside"), "Đã gửi cho admin. Admin sẽ liên hệ và duyệt sớm — trang tự chuyển khi xong.", true); route(d.user);
   });
 };
+["#w-form-wrap", "#w-outside"].forEach(function (id, i, all) {
+  $(id).addEventListener("toggle", function () { if (this.open) $(all[1 - i]).open = false; });
+});
 $("#broker").onchange = function () {
   var need = this.value === "VT Markets" || this.value === "HFM";
   $("#acc-req").textContent = need ? "(bắt buộc với sàn này)" : "(nếu có)";
