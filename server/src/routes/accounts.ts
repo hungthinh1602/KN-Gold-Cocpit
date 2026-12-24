@@ -199,14 +199,19 @@ accountRouter.post("/api/auth/claim", asyncRoute(async (req, res) => {
   const account = String(req.body?.account ?? "").trim().slice(0, 40);
   let note = String(req.body?.note ?? "").trim().slice(0, 300);
   const outside = Boolean(req.body?.outside);
+  // Cả khách KN lẫn khách ngoài đều phải để lại số điện thoại / Zalo / Telegram cho admin liên hệ.
+  const phone = String(req.body?.phone ?? "").trim().slice(0, 60);
+  if (phone.replace(/\D/g, "").length < 9 && !/^@?[A-Za-z0-9_]{5,}$/.test(phone)) {
+    res.status(400).json({ error: "Vui lòng nhập số điện thoại / Zalo / Telegram để admin liên hệ" }); return;
+  }
   if (outside) {
     // Khách ngoài: gửi thông tin liên hệ để admin xem xét (không cần tài khoản sàn).
-    const phone = String(req.body?.phone ?? "").trim().slice(0, 60);
     const name = String(req.body?.full_name ?? "").trim().slice(0, 80);
     if (name.length < 2) { res.status(400).json({ error: "Vui lòng nhập họ tên" }); return; }
-    if (phone.length < 5) { res.status(400).json({ error: "Vui lòng nhập số điện thoại / Zalo / Telegram để admin liên hệ" }); return; }
     note = `[Khách ngoài] ${note}`.trim();
     await db.patchUser(s.username, { full_name: name, phone });
+  } else {
+    await db.patchUser(s.username, { phone });
   }
   if (broker && !(BROKERS as readonly string[]).includes(broker)) { res.status(400).json({ error: "Sàn không hợp lệ" }); return; }
   if (!outside && (broker === "VT Markets" || broker === "HFM") && !account) { res.status(400).json({ error: `${broker} cần số tài khoản / userId` }); return; }

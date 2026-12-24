@@ -73,8 +73,9 @@ details.pick{border:1px solid #30343c;border-radius:10px;padding:10px 12px;margi
   <p id="w-text" class="muted"></p>
   <div id="w-claim" class="box" hidden></div>
   <details id="w-form-wrap" class="pick" open><summary>✅ Tôi đã mở tài khoản sàn qua link KN</summary>
-    <p class="muted" style="margin:8px 0 0">Không cần số điện thoại. Chọn sàn và số tài khoản (nếu nhớ) để admin đối chiếu nhanh hơn.</p>
-    <form id="f-claim"><label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
+    <p class="muted" style="margin:8px 0 0">Để lại số điện thoại và chọn sàn, số tài khoản (nếu nhớ) để admin đối chiếu nhanh hơn.</p>
+    <form id="f-claim"><label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required placeholder="Để admin liên hệ bạn">
+      <label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
       <label>Số tài khoản / userId <span id="acc-req" class="muted"></span></label><input name="account" maxlength="40" inputmode="numeric">
       <label>Ghi chú (không bắt buộc)</label><textarea name="note" maxlength="300" placeholder="Ví dụ: đăng ký sàn bằng email khác, tên Telegram…"></textarea>
       <button class="primary">Gửi cho admin</button></form>
@@ -158,6 +159,7 @@ function route(u) {
     ? "Gửi thông tin liên hệ để admin xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản."
     : "Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.";
   if (u.full_name && !$("#f-outside").full_name.value) $("#f-outside").full_name.value = u.full_name;
+  if (u.phone) ["#f-claim", "#f-outside"].forEach(function (id) { if (!$(id).phone.value) $(id).phone.value = u.phone; });
   show("v-wait");
   startPoll();
 }
@@ -332,7 +334,7 @@ $("#f-claim").onsubmit = function (e) {
   e.preventDefault();
   var f = new FormData(e.target);
   say($("#m-wait"), "Đang gửi…", true);
-  api("/api/auth/claim", { broker: f.get("broker"), account: f.get("account"), note: f.get("note") }).then(function (d) {
+  api("/api/auth/claim", { phone: f.get("phone"), broker: f.get("broker"), account: f.get("account"), note: f.get("note") }).then(function (d) {
     if (!d.ok) { say($("#m-wait"), d.error || "Không gửi được"); return; }
     if (d.user.status === "active" && d.user.access_ok) { location.replace("/"); return; }
     say($("#m-wait"), "Đã gửi cho admin. Bạn sẽ được duyệt sớm.", true); route(d.user); $("#w-form-wrap").open = false;
