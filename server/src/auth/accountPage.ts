@@ -48,6 +48,7 @@ details.pick{border:1px solid #30343c;border-radius:10px;padding:10px 12px;margi
     <details id="reg-d"><summary>Đăng ký tài khoản mới</summary>
       <form id="f-reg"><label>Họ tên</label><input name="full_name" maxlength="80" required autocomplete="name">
         <label>Email</label><input name="email" type="email" required autocomplete="email">
+        <label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required autocomplete="tel" placeholder="Để admin liên hệ bạn">
         <label>Mật khẩu (ít nhất 8 ký tự)</label><input name="password" type="password" minlength="8" required autocomplete="new-password">
         <button class="primary">Đăng ký</button></form>
       <p class="muted" style="margin:8px 0 0">Đăng ký xong tài khoản ở trạng thái chờ duyệt: khách đã mở tài khoản sàn qua link KN gửi thông tin sàn, khách ngoài gửi thông tin liên hệ để admin duyệt.</p>
@@ -294,7 +295,7 @@ $("#f-reg").onsubmit = function (e) {
   e.preventDefault();
   var f = new FormData(e.target);
   say($("#m-reg"), "Đang đăng ký…", true);
-  api("/api/auth/register", { email: f.get("email"), full_name: f.get("full_name"), password: f.get("password") }).then(function (d) {
+  api("/api/auth/register", { email: f.get("email"), full_name: f.get("full_name"), phone: f.get("phone"), password: f.get("password") }).then(function (d) {
     if (!d.ok) { say($("#m-reg"), d.error || "Không đăng ký được"); return; }
     return api("/api/auth/login", { login: f.get("email"), password: f.get("password"), remember: true }).then(function (l) {
       if (!l.ok) { say($("#m-reg"), "Đã đăng ký. Hãy đăng nhập ở trên."); $("#reg-d").open = false; return; }
