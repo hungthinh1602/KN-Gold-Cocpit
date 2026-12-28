@@ -15,7 +15,7 @@ type TabKey = "ai" | "sd" | "lens" | "pattern" | "macro";
 
 const TABS: { key: TabKey; vi: string; en: string; Icon: TablerIcon }[] = [
   { key: "ai", vi: "Tổng hợp AI", en: "AI summary", Icon: IconSparkles },
-  { key: "sd", vi: "Cung / Cầu", en: "Supply / Demand", Icon: IconBox },
+  { key: "sd", vi: "Hỗ trợ / Kháng cự", en: "Support / Resistance", Icon: IconBox },
   { key: "lens", vi: "SMC · ICT · CRT", en: "SMC · ICT · CRT", Icon: IconDroplet },
   { key: "pattern", vi: "Mô hình giá", en: "Patterns", Icon: IconChartLine },
   { key: "macro", vi: "Vĩ mô", en: "Macro", Icon: IconWorld },
@@ -37,7 +37,7 @@ export function AnalysisTabs({ data, td, tf, price }: { data: AiData; td: TfData
       </div>
       <div className="atab-body" role="tabpanel">
         {tab === "ai" && <NarrativePanel d={data} />}
-        {tab === "sd" && <SupplyDemand tf={tf} set={data.cc[tf]} price={price} />}
+        {tab === "sd" && <SupplyDemand tf={tf} set={data.cc[tf]} price={price} trend={data.wave[tf]?.E?.trend ?? 0} />}
         {tab === "lens" && <LensPanel tf={tf} data={td} />}
         {tab === "pattern" && <ClassicPattern tf={tf} f={td.structure.formation} />}
         {tab === "macro" && <MacroTextPanel text={data.macro} />}

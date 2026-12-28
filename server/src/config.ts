@@ -32,6 +32,8 @@ export const config = {
   host: () => env("HOST"),
   /** Địa chỉ cầu nối MT5 (mt5-bridge/bridge.py). */
   bridgeUrl: process.env.BRIDGE_URL ?? "http://127.0.0.1:8790",
+  /** Cầu nối thứ hai chỉ để lấy giá + nến (vd MT5 OANDA). Trống = dùng chung cầu nối chính. */
+  priceBridgeUrl: () => env("PRICE_BRIDGE_URL"),
   /** Thời gian chờ tối đa mỗi lần gọi bridge (ms). */
   bridgeTimeoutMs: Number(process.env.BRIDGE_TIMEOUT_MS ?? 40_000),
   /** Mở thêm cổng 80 chỉ để nhận webhook TradingView (TradingView chỉ bắn 80/443). 0 = không mở. */

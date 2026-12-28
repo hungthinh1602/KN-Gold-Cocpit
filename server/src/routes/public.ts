@@ -28,6 +28,7 @@ function winLevel(o: Order) {
   const avg = avgEntry(o) ?? o.entries[0];
   const sgn = o.side === "BUY" ? 1 : -1;
   const pip = o.pip || PIP_SIZE;
+  if (o.src === "mt5" && o.close_pip != null) return { label: `${Math.round(o.close_pip)} pip`, price: r2(avg + sgn * o.close_pip * pip), pip: r1(o.close_pip) };
   if (o.tp_hit > 0) {
     const tp = o.tps[o.tp_hit - 1];
     return { label: o.tp_hit === o.tps.length && o.tps.length === 1 ? "TP" : `TP${o.tp_hit}`, price: tp, pip: r1(((tp - avg) * sgn) / pip) };

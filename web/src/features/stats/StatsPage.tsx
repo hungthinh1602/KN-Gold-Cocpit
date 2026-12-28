@@ -31,7 +31,7 @@ function Kpi({ v, label, sub, c }: { v: string; label: string; sub?: string; c?:
 }
 
 /** Đường pip cộng dồn (SVG, tự co theo khung). */
-function Curve({ data, t }: { data: StatsData["curve"]; t: T }) {
+export function Curve({ data, t }: { data: StatsData["curve"]; t: T }) {
   const [lang] = useLang();
   if (data.length < 2) return <div className="st-empty">{t("Cần ít nhất 2 lệnh đã đóng để vẽ đường pip.", "Needs at least 2 closed orders to draw the curve.")}</div>;
   const W = 800, Hh = 220, P = 8;

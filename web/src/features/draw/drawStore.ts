@@ -48,7 +48,8 @@ export async function noteDrawing(id: string, note: string) {
 }
 
 export async function deleteDrawing(id: string) {
-  drawings = id === "all" ? [] : drawings.filter((d) => d.id !== id);
+  if (drawings.find((d) => d.id === id)?.ro) return;                       // hình của KN: khách không xoá
+  drawings = drawings.filter((d) => (id === "all" ? d.ro : d.id !== id));
   if (selected && (id === "all" || selected.id === id)) selected = null;
   emit();
   await api.deleteDrawing(id);

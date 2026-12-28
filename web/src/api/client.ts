@@ -30,7 +30,7 @@ export interface AlertHit { id: string; alertId: string; price: number; note: st
 export interface AlertsData { alerts: ServerAlert[]; hits: AlertHit[]; bid: number | null }
 
 /** Hình vẽ tay (đường ngang / hộp) — thời gian = giờ server MT5 như nến. */
-export interface Drawing { id: string; kind: "hline" | "box"; note: string; created: number; price?: number; t1?: number; t2?: number; p1?: number; p2?: number }
+export interface Drawing { ro?: boolean; id: string; kind: "hline" | "box"; note: string; created: number; price?: number; t1?: number; t2?: number; p1?: number; p2?: number }
 
 type Ok<T = unknown> = { ok?: boolean; item?: T; error?: string };
 

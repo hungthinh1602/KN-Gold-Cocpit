@@ -13,6 +13,15 @@ export function SelectionBar() {
   if (!d) return null;
 
   const label = d.kind === "hline" ? `${t("Đường", "Line")} ${d.price?.toFixed(2)}` : `${t("Hộp", "Box")} ${d.p2?.toFixed(2)} – ${d.p1?.toFixed(2)}`;
+  if (d.ro) {
+    return (
+      <div className="sel-bar">
+        <span>{t("Đang chọn:", "Selected:")} <b className="num">{label}</b> · {d.note}</span>
+        <button type="button" onClick={() => setSelected(null)}>{t("Bỏ chọn", "Deselect")}</button>
+        <span className="pop-hint">{t("Hình của KN, chỉ xem", "KN drawing, view only")}</span>
+      </div>
+    );
+  }
   return (
     <div className="sel-bar">
       <span>{t("Đang chọn:", "Selected:")} <b className="num">{label}</b></span>

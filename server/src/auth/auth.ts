@@ -49,6 +49,20 @@ export async function isAuthed(req: Request): Promise<boolean> {
   return sessionUsable(await sessionOf(req));
 }
 
+/**
+ * Người đang dùng công cụ chart. owner "" = đồ của KN (admin / mật khẩu chung / máy dev);
+ * khách: owner = tên đăng nhập, chỉ sửa được đồ của mình.
+ */
+export async function viewerOf(req: Request): Promise<{ admin: boolean; owner: string }> {
+  const pw = config.webPassword();
+  const admin = { admin: true, owner: "" };
+  if (pw && cookieOf(req, COOKIE) === token(pw)) return admin;
+  const s = await sessionOf(req);
+  if (s && sessionUsable(s)) return s.role === "admin" ? admin : { admin: false, owner: s.username };
+  if (!pw && !db.configured) return admin;
+  return { admin: false, owner: "?" };                          // không xác định được → không thấy, không sửa đồ của ai
+}
+
 const loginHtml = (err = "") => LOGIN_PAGE.replace("__ERR__", err ? `<div class="err">${err}</div>` : "");
 
 /** Middleware: chặn khi chưa đăng nhập (API trả 401, trang chủ "/" chuyển sang trang giới thiệu, trang khác trả form đăng nhập). */

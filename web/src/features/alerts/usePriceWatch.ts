@@ -3,7 +3,7 @@
  *   - mỗi 3 giây tải /api/alerts: danh sách mức cảnh báo + các lần ĐÃ CHẠM (server tự canh 24/7) + giá hiện tại
  *     → lần chạm mới → âm thanh + ô báo + thông báo hệ thống (lần tải đầu chỉ ghi nhận, không báo lại cái cũ)
  *   - "báo chạm vùng": vùng/mức của khung đang chọn ở tab AI (/api/ai/levels mỗi 60 giây), so với giá mỗi 3 giây.
- *     Giá ĐI VÀO vùng Cung/Cầu, OTE hoặc đi qua Strong/Weak → báo; cùng 1 vùng/mức không báo lại trong 15 phút.
+ *     Giá ĐI VÀO vùng Hỗ trợ/Kháng cự, OTE hoặc đi qua Strong/Weak → báo; cùng 1 vùng/mức không báo lại trong 15 phút.
  */
 import { useEffect, useRef } from "react";
 import { api, type AiLevels } from "../../api/client";
@@ -93,7 +93,7 @@ export function usePriceWatch() {
       const inside = (x: number, lo: number, hi: number) => x >= lo && x <= hi;
       for (const z of L.zones) {
         if (inside(cur, z.bottom, z.top) && !inside(p, z.bottom, z.top)) {
-          const name = z.kind === "demand" ? t("vùng Cầu", "demand zone") : t("vùng Cung", "supply zone");
+          const name = z.kind === "demand" ? t("vùng Hỗ trợ", "support zone") : t("vùng Kháng cự", "resistance zone");
           once(`z:${z.kind}:${z.top}:${z.bottom}`, `📦 ${t("Giá vào", "Price entered")} ${name} · ${L.tf}`,
             `${f2(z.bottom)} – ${f2(z.top)} · XAUUSD ${f2(cur)}`);
         }

@@ -12,7 +12,7 @@ function statusColor(o: Order) {
   return "var(--dim)";
 }
 
-export function OrderCard({ o, selected, onClick, onNoteSaved }: { o: Order; selected: boolean; onClick: () => void; onNoteSaved: () => void }) {
+export function OrderCard({ o, selected, onClick, onNoteSaved, admin }: { o: Order; selected: boolean; onClick: () => void; onNoteSaved: () => void; admin: boolean }) {
   const t = useT();
   const buy = o.side === "BUY";
   const done = o.state === "closed" || o.state === "cancelled";
@@ -62,7 +62,6 @@ export function OrderCard({ o, selected, onClick, onNoteSaved }: { o: Order; sel
               <i className={o.pip100 ? "on" : ""}>100p</i>
             </>
           )}
-          {tv && <i className={o.win ? "on" : ""}>{t("THẮNG", "WIN")}</i>}
           {tps.map((_, i) => <i key={i} className={o.tp_hit > i ? "on" : ""}>TP{tps.length > 1 ? i + 1 : ""}</i>)}
         </span>
       </div>
@@ -75,7 +74,7 @@ export function OrderCard({ o, selected, onClick, onNoteSaved }: { o: Order; sel
           <div className="lo-ev">
             {(o.events || []).map((e, i) => <div key={i}>{vnTime(e.ts)} — {e.text}</div>)}
           </div>
-          <OrderNote key={o.id + (o.note_ts ?? "")} o={o} onSaved={onNoteSaved} />
+          <OrderNote key={o.id + (o.note_ts ?? "")} o={o} onSaved={onNoteSaved} admin={admin} />
         </>
       )}
     </div>

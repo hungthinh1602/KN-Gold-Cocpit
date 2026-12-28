@@ -62,7 +62,13 @@ export function LandingPage() {
   const trends = TF_NAMES.filter((tf) => d?.trends[tf] != null);
   const up = (tr: number) => (tr > 0 ? "u" : tr < 0 ? "d" : "n");
   const arrow = (tr: number) => (tr > 0 ? t("▲ Tăng", "▲ Up") : tr < 0 ? t("▼ Giảm", "▼ Down") : t("■ Đi ngang", "■ Range"));
-  const latestWin = d?.wins.find((c) => c.win);
+  // Khung Lệnh Live ví dụ: số tính quanh giá hiện tại, KHÔNG phải lệnh thật (luôn giữ nhãn "VÍ DỤ")
+  const p = d?.price;
+  const samples = p ? [
+    { side: "BUY", state: t("Đang chạy", "Running"), entry: p - 1.8, sl: p - 7.8, tps: [p + 3.2, p + 8.2, p + 13.2], hit: 0, pip: "+18 pip", ok: true },
+    { side: "SELL", state: t("Đạt TP2", "TP2 hit"), entry: p + 9, sl: p + 15, tps: [p + 4, p - 1, p - 6], hit: 2, pip: "+100 pip", ok: true },
+    { side: "BUY", state: t("Chạm SL", "Stopped out"), entry: p + 6, sl: p, tps: [p + 11, p + 16, p + 21], hit: 0, pip: "-60 pip", ok: false },
+  ] : [];
   const tapeItems = d ? [
     ...(d.price ? [{ name: "XAU/USD", value: fmtPx(d.price), pct: d.pct }] : []),
     ...d.tape.map((x) => ({ name: x.name, value: fmtPx(x.value, x.value > 50 ? 2 : 3), pct: x.pct })),
@@ -105,8 +111,8 @@ export function LandingPage() {
             <span className="badge"><i />{t("Đang chạy 24/7 · giá MT5 trực tiếp", "Running 24/7 · live MT5 prices")}</span>
             <h1>{t("Buồng lái cho ", "The cockpit for ")}<em>{t("trader vàng", "gold traders")}</em>{t(": phân tích, tín hiệu, rủi ro — trên một màn hình.", ": analysis, signals and risk — on one screen.")}</h1>
             <p className="lead">{t(
-              "AI đọc cấu trúc XAU/USD trên 9 khung thời gian, đánh dấu vùng cung cầu, theo dõi từng lệnh Entry · SL · TP bằng giá thật và báo trước mọi tin vĩ mô quan trọng.",
-              "AI reads XAU/USD structure across 9 timeframes, marks supply & demand zones, tracks every Entry · SL · TP with real prices and warns you before key macro news.")}</p>
+              "AI đọc cấu trúc XAU/USD trên 9 khung thời gian, đánh dấu vùng hỗ trợ, kháng cự, theo dõi từng lệnh Entry · SL · TP bằng giá thật và báo trước mọi tin vĩ mô quan trọng.",
+              "AI reads XAU/USD structure across 9 timeframes, marks support & resistance zones, tracks every Entry · SL · TP with real prices and warns you before key macro news.")}</p>
             <div className="cta">
               <a className="btn primary lg" href={enter.href}>{enter.text}</a>
               <a className="btn lg" href="#ket-qua">{t("Xem kết quả thật", "See real results")}</a>
@@ -122,16 +128,9 @@ export function LandingPage() {
               {d?.pct != null && <span className={d.pct >= 0 ? "up" : "down"}>{d.pct >= 0 ? "+" : "−"}{Math.abs(d.pct).toFixed(2)}%</span>}
               <span className="mock-tf">XAU/USD · M15</span>
             </div>
-            <HeroChart candles={d?.candles ?? []} price={d?.price ?? null} />
-            {latestWin?.win && (
-              <div className="float-ord">
-                <div className="t"><span className={latestWin.side === "BUY" ? "buy" : "sell"}>{latestWin.side} · {t("Lệnh thắng gần nhất", "Latest win")}</span></div>
-                <div className="t"><span className="buy">+{fmtPx(latestWin.win.pip, latestWin.win.pip % 1 ? 1 : 0)} pip</span><span className="dim">{vnTime(latestWin.ts)}</span></div>
-                <div className="l"><span>Entry</span><span>{fmtPx(latestWin.entry, 1)}</span></div>
-                <div className="l"><span>SL</span><span>{latestWin.sl != null ? fmtPx(latestWin.sl, 1) : "—"}</span></div>
-                <div className="l"><span>{latestWin.win.label}</span><span>{fmtPx(latestWin.win.price, 1)}</span></div>
-              </div>
-            )}
+            <div className="mock-body">
+              <div className="mock-chart">
+                <HeroChart candles={d?.candles ?? []} price={d?.price ?? null} />
             {trends.length > 0 && (
               <div className="mock-ai">
                 <span className="ic">AI</span>
@@ -140,13 +139,27 @@ export function LandingPage() {
                 </span>
               </div>
             )}
+              </div>
+              <div className="mock-live">
+                <div className="lh"><b>⚡ {t("LỆNH LIVE", "LIVE ORDERS")}</b><span>{t("VÍ DỤ", "SAMPLE")}</span></div>
+                {samples.map((o, i) => (
+                  <div key={i} className={"lc " + (o.side === "BUY" ? "b" : "s")}>
+                    <div className="r"><span className={o.side === "BUY" ? "buy" : "sell"}><b>{o.side}</b></span><span>{o.state}</span></div>
+                    <div className="m">Entry {fmtPx(o.entry, 1)} · SL {fmtPx(o.sl, 1)}</div>
+                    <div className="m">TP {o.tps.slice(0, 2).map((x) => fmtPx(x, 1)).join(" / ")}</div>
+                    <div className="r"><b className={o.ok ? "buy" : "sell"}>{o.pip}</b>
+                      <span className="chips">{[1, 2, 3].map((n) => <i key={n} className={o.hit >= n ? "on" : ""}>TP{n}</i>)}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </header>
 
       {d && d.wins.some((c) => c.win) && (
         <section className="wins" id="lenh-thang">
-          <div className="wrap"><Head k={t("Lệnh thắng gần đây", "Recent wins")} title={t("Chạm TP — được hệ thống tự xác nhận", "Target hit — verified automatically")}
+          <div className="wrap"><Head k={t("Lệnh thắng gần đây", "Recent wins")} title={t("Được hệ thống tự ghi nhận bằng giá MT5", "Recorded automatically from MT5 prices")}
             sub={t("Mỗi thẻ là một lệnh thật trên Lệnh Live, chấm bằng giá MT5. Rê chuột để dừng lại xem.", "Every card is a real Live Order, scored with MT5 prices. Hover to pause.")} /></div>
           <WinCards wins={d.wins} />
           <div className="wrap"><div className="wins-sum reveal">
@@ -166,13 +179,13 @@ export function LandingPage() {
                 const tr = d?.trends[tf] ?? 0;
                 return <div key={tf}>{tf}<b className={up(tr)}>{d ? arrow(tr) : "…"}</b></div>;
               })}</div>}>
-              <p>{t("Tự quét mỗi 5 phút trên M1 → MN: cấu trúc sóng, phá vỡ, vùng cung cầu, góc nhìn SMC · ICT · CRT và mô hình giá cổ điển — viết thành nhận định dễ đọc.",
-                "Scans M1 → MN every 5 minutes: wave structure, breaks, supply & demand, SMC · ICT · CRT views and classic patterns — written up as a clear outlook.")}</p>
-              <div className="tags">{[t("Cấu trúc sóng", "Wave structure"), t("Cung / Cầu", "Supply / Demand"), "SMC", "ICT", "CRT", t("Mô hình giá", "Patterns")].map((x) => <span key={x}>{x}</span>)}</div>
+              <p>{t("Tự quét mỗi 5 phút trên M1 → MN: cấu trúc sóng, phá vỡ, vùng hỗ trợ kháng cự, góc nhìn SMC · ICT · CRT và mô hình giá cổ điển — viết thành nhận định dễ đọc.",
+                "Scans M1 → MN every 5 minutes: wave structure, breaks, support & resistance, SMC · ICT · CRT views and classic patterns — written up as a clear outlook.")}</p>
+              <div className="tags">{[t("Cấu trúc sóng", "Wave structure"), t("Hỗ trợ / Kháng cự", "Support / Resistance"), "SMC", "ICT", "CRT", t("Mô hình giá", "Patterns")].map((x) => <span key={x}>{x}</span>)}</div>
             </Feat>
             <Feat icon={<IconBolt size={22} />} title={t("Lệnh Live", "Live Orders")}><p>{t("Tín hiệu vào lệnh hiện ngay trên chart với Entry · SL · TP. Hệ thống tự theo dõi bằng giá MT5 và chấm thắng / thua minh bạch.", "Signals appear on the chart with Entry · SL · TP. The system tracks them with MT5 prices and scores wins and losses transparently.")}</p></Feat>
             <Feat icon={<IconWorld size={22} />} title={t("Vĩ mô & lịch tin", "Macro & calendar")}><p>{t("Điểm vĩ mô cho vàng từ 5 yếu tố (USD, lợi suất, lạm phát…), lịch tin quan trọng có đếm ngược và giải thích tác động.", "A macro score for gold from 5 drivers (USD, yields, inflation…), plus a news calendar with countdowns and impact notes.")}</p></Feat>
-            <Feat icon={<IconBell size={22} />} title={t("Cảnh báo giá 24/7", "24/7 price alerts")}><p>{t("Đặt mức giá, kéo thả ngay trên chart. Máy chủ canh giá cả khi bạn tắt máy và báo khi chạm vùng cung cầu.", "Set levels and drag them on the chart. The server watches price even when your computer is off, and alerts on zone touches.")}</p></Feat>
+            <Feat icon={<IconBell size={22} />} title={t("Cảnh báo giá 24/7", "24/7 price alerts")}><p>{t("Đặt mức giá, kéo thả ngay trên chart. Máy chủ canh giá cả khi bạn tắt máy và báo khi chạm vùng hỗ trợ, kháng cự.", "Set levels and drag them on the chart. The server watches price even when your computer is off, and alerts on zone touches.")}</p></Feat>
             <Feat icon={<IconClockHour4 size={22} />} title={t("Phiên giao dịch", "Trading sessions")}><p>{t("Thanh phiên Á · Âu · Mỹ theo giờ Việt Nam, killzone và vùng phiên vẽ sẵn trên chart.", "Asia · London · New York sessions in your time zone, with killzones and session boxes on the chart.")}</p></Feat>
             <Feat icon={<IconPencil size={22} />} title={t("Công cụ vẽ được lưu", "Saved drawings")}><p>{t("Kẻ đường, hộp, ghi chú — lưu trên máy chủ, mở máy khác vẫn còn nguyên.", "Lines, boxes and notes are saved on the server — open another device and they're still there.")}</p></Feat>
           </div>
@@ -182,7 +195,7 @@ export function LandingPage() {
       <section id="ket-qua" className="alt">
         <div className="wrap">
           <Head k={t("Minh bạch", "Transparency")} title={t("Kết quả thật — có cả lệnh thua", "Real results — losses included")}
-            sub={t("Mọi lệnh được hệ thống tự chấm bằng giá MT5, không sửa tay. Số liệu cập nhật trực tiếp.", "Every order is scored automatically with MT5 prices, never edited by hand. Updated live.")} />
+            sub={t("Hệ thống tự chấm bằng giá MT5, cập nhật trực tiếp. Lệnh đã đạt mốc từ +50 pip được tính theo mốc đã đạt, kể cả khi sau đó đóng âm.", "Scored automatically with MT5 prices, updated live. An order that reached +50 pips or more is counted at that milestone, even if it later closed in loss.")} />
           <div className="res reveal">
             <div className="kpi"><small>{t("Lệnh đã đóng · 30 ngày", "Closed orders · 30 days")}</small><b>{d ? d.stats.total : "—"}</b></div>
             <div className="kpi"><small>{t("Tỉ lệ thắng", "Win rate")}</small><b className="gold">{d?.stats.winrate != null ? `${d.stats.winrate}%` : "—"}</b></div>
@@ -209,7 +222,7 @@ export function LandingPage() {
           <Head k={t("Bắt đầu", "Get started")} title={t("3 bước để vào buồng lái", "3 steps into the cockpit")} />
           <div className="steps">
             <div className="step reveal"><h3>{t("Tạo tài khoản", "Create an account")}</h3><p>{t("Đăng ký bằng email trong 30 giây, không cần thẻ thanh toán.", "Sign up with email in 30 seconds — no card needed.")}</p></div>
-            <div className="step reveal"><h3>{t("Chọn khung & lớp phân tích", "Pick timeframes & layers")}</h3><p>{t("Bật cấu trúc, cung cầu, phiên… theo phong cách giao dịch của bạn. Web nhớ lựa chọn.", "Turn on structure, zones, sessions… to fit your style. Your choices are remembered.")}</p></div>
+            <div className="step reveal"><h3>{t("Chọn khung & lớp phân tích", "Pick timeframes & layers")}</h3><p>{t("Bật cấu trúc, hỗ trợ kháng cự, phiên… theo phong cách giao dịch của bạn. Web nhớ lựa chọn.", "Turn on structure, zones, sessions… to fit your style. Your choices are remembered.")}</p></div>
             <div className="step reveal"><h3>{t("Nhận tín hiệu & cảnh báo", "Get signals & alerts")}</h3><p>{t("Theo dõi Lệnh Live, đặt cảnh báo giá và đọc nhận định AI mỗi phiên.", "Follow Live Orders, set price alerts and read the AI outlook every session.")}</p></div>
           </div>
         </div>
@@ -239,7 +252,7 @@ export function LandingPage() {
                 <li>{t("Tất cả của gói Miễn phí", "Everything in Free")}</li>
                 <li>{t("AI phân tích đủ 9 khung", "AI analysis on all 9 timeframes")}</li>
                 <li>{t("Lệnh Live thời gian thực trên chart", "Real-time Live Orders on the chart")}</li>
-                <li>{t("Cảnh báo giá & vùng cung cầu 24/7", "24/7 price & zone alerts")}</li>
+                <li>{t("Cảnh báo giá & vùng hỗ trợ kháng cự 24/7", "24/7 price & zone alerts")}</li>
                 <li>{t("SMC · ICT · CRT · mô hình giá", "SMC · ICT · CRT · patterns")}</li>
                 <li>{t("Hình vẽ lưu trên máy chủ", "Drawings saved on the server")}</li>
               </ul>
@@ -255,8 +268,8 @@ export function LandingPage() {
           <div className="faq">
             {[
               [t("Dữ liệu giá lấy từ đâu?", "Where do prices come from?"), t("Giá và nến lấy trực tiếp từ MetaTrader 5 trên máy chủ chạy 24/7, cập nhật mỗi 2 giây.", "Prices and candles come straight from MetaTrader 5 on a 24/7 server, refreshed every 2 seconds.")],
-              [t("AI phân tích như thế nào?", "How does the AI analyse?"), t("Bộ máy phân tích tự quét cấu trúc giá trên 9 khung mỗi 5 phút (sóng, phá vỡ, cung cầu, SMC/ICT/CRT), sau đó tổng hợp thành nhận định dễ đọc.", "The engine scans price structure on 9 timeframes every 5 minutes (waves, breaks, zones, SMC/ICT/CRT) and writes it up as a readable outlook.")],
-              [t("Kết quả lệnh có bị chỉnh sửa không?", "Are results ever edited?"), t("Không. Mỗi lệnh được hệ thống tự theo dõi bằng giá MT5 và tự chấm thắng / thua / huỷ. Lệnh thua vẫn hiển thị công khai.", "No. Each order is tracked with MT5 prices and scored win / loss / cancel automatically. Losses stay public.")],
+              [t("AI phân tích như thế nào?", "How does the AI analyse?"), t("Bộ máy phân tích tự quét cấu trúc giá trên 9 khung mỗi 5 phút (sóng, phá vỡ, hỗ trợ kháng cự, SMC/ICT/CRT), sau đó tổng hợp thành nhận định dễ đọc.", "The engine scans price structure on 9 timeframes every 5 minutes (waves, breaks, zones, SMC/ICT/CRT) and writes it up as a readable outlook.")],
+              [t("Kết quả lệnh có bị chỉnh sửa không?", "Are results ever edited?"), t("Hệ thống tự theo dõi bằng giá MT5 và tự chấm thắng / thua / huỷ. Quy tắc: lệnh đã đạt mốc từ +50 pip được tính là thắng theo mốc đã đạt, kể cả khi sau đó đóng âm. Lệnh thua vẫn hiển thị công khai.", "Orders are tracked with MT5 prices and scored win / loss / cancel automatically. Rule: an order that reached +50 pips or more counts as a win at that milestone, even if it later closed in loss. Losses stay public.")],
               [t("Web có tự vào lệnh trên tài khoản của tôi không?", "Does it trade on my account?"), t("Không. Buồng Lái Vàng chỉ phân tích và cung cấp thông tin; mọi quyết định giao dịch do bạn tự thực hiện.", "No. Buồng Lái Vàng only analyses and informs; every trading decision is yours.")],
               [t("Dùng trên điện thoại được không?", "Does it work on mobile?"), t("Được. Giao diện tự co giãn theo màn hình và có thể thêm vào màn hình chính như một ứng dụng.", "Yes. The layout adapts to any screen and can be added to your home screen like an app.")],
             ].map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}

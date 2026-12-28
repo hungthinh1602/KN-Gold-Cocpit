@@ -13,6 +13,7 @@ import { useStoredState } from "../../hooks/useStoredState";
 import { useT } from "../../i18n/lang";
 import { useFullscreen } from "../../hooks/useFullscreen";
 import { OrdersPanel } from "../orders/OrdersPanel";
+import { OrderHistory } from "../orders/OrderHistory";
 import { AiChart } from "./chart/AiChart";
 import { ChartToolbar } from "./toolbar/ChartToolbar";
 import { AnalysisTabs } from "./AnalysisTabs";
@@ -89,6 +90,10 @@ export function AiPage({ orders, reloadOrders }: { orders: OrdersData | null; re
           </section>
 
           {ok && td && <AnalysisTabs data={data} td={td} tf={tf} price={price} />}
+          <OrderHistory data={orders} selected={selected} onSelect={selectOrder} />
+          <div className="ai-risk"><b>{t("Cảnh báo rủi ro:", "Risk warning:")}</b> {t(
+            "Giao dịch vàng và sản phẩm có đòn bẩy có rủi ro cao, bạn có thể mất toàn bộ vốn. Thông tin trên Buồng Lái Vàng chỉ nhằm mục đích tham khảo, không phải lời khuyên đầu tư và không cam kết lợi nhuận. Kết quả quá khứ không đảm bảo kết quả tương lai.",
+            "Trading gold and leveraged products carries high risk and you may lose all your capital. Information on Buồng Lái Vàng is for reference only, is not investment advice and does not promise profit. Past results do not guarantee future results.")}</div>
         </div>
 
         <OrdersPanel data={orders} selected={selected} onSelect={selectOrder} onCleared={reloadOrders} />

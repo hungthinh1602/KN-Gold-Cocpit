@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import { vnTime } from "../../lib/format";
 import { useT } from "../../i18n/lang";
 
-export function OrderNote({ o, onSaved }: { o: Order; onSaved: () => void }) {
+export function OrderNote({ o, onSaved, admin }: { o: Order; onSaved: () => void; admin: boolean }) {
   const t = useT();
   const [text, setText] = useState(o.note ?? "");
   const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
@@ -22,6 +22,15 @@ export function OrderNote({ o, onSaved }: { o: Order; onSaved: () => void }) {
       setState("error");
     }
   };
+
+  if (!admin) {                                                      // khách chỉ đọc ghi chú của admin
+    return o.note ? (
+      <div className="lo-note" onClick={(e) => e.stopPropagation()}>
+        <label className="lo-note-lb">📝 {t("Nhật ký lệnh", "Trade journal")}</label>
+        <div style={{ whiteSpace: "pre-wrap" }}>{o.note}</div>
+      </div>
+    ) : null;
+  }
 
   return (
     // bấm vào vùng ghi chú không làm thu gọn thẻ lệnh

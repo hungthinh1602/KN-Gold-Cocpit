@@ -8,8 +8,8 @@
  *   GET  /api/ai/levels?tf=        vùng/mức của 1 khung cho cảnh báo giá chạm vùng
  *   POST /api/ai/note              Claude đẩy bài phân tích {ai_text, macro} (header X-AI-Key)
  */
-import express, { Router } from "express";
-import { aiKeyOk } from "../auth/auth.js";
+import express, { Router, type NextFunction, type Request, type Response } from "express";
+import { aiKeyOk, viewerOf } from "../auth/auth.js";
 import { writeJson } from "../lib/store.js";
 import { macro } from "../macro/service.js";
 import { clearTestOrders, ordersPayload, ordersStats, setOrderNote } from "../orders/service.js";
@@ -20,19 +20,35 @@ export const apiRouter = Router();
 
 apiRouter.get("/data", (_req, res) => res.json(macro));
 
-apiRouter.get("/orders", (_req, res) => res.json(ordersPayload()));
+/** Lệnh Live dùng chung cho mọi người: khách chỉ xem, sửa / xóa chỉ admin. */
+const adminOnly = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if ((await viewerOf(req)).admin) return next();
+    res.status(403).json({ error: "Chỉ admin được sửa / xóa" });
+  } catch (e) {
+    next(e);
+  }
+};
+
+apiRouter.get("/orders", async (req, res, next) => {
+  try {
+    res.json({ ...ordersPayload(), admin: (await viewerOf(req)).admin });
+  } catch (e) {
+    next(e);
+  }
+});
 
 apiRouter.get("/stats", (req, res) => {
   const days = Math.max(0, Math.min(3650, Number(req.query.days ?? 0) || 0));
   res.json(ordersStats({ from: days ? Date.now() / 1000 - days * 86400 : 0, includeMt5: req.query.mt5 === "1" }));
 });
 
-apiRouter.post("/orders/clear-test", (_req, res) => {
+apiRouter.post("/orders/clear-test", adminOnly, (_req, res) => {
   clearTestOrders();
   res.json({ ok: true });
 });
 
-apiRouter.post("/orders/note", express.json({ limit: "20kb" }), (req, res) => {
+apiRouter.post("/orders/note", adminOnly, express.json({ limit: "20kb" }), (req, res) => {
   const id = String(req.body?.id ?? "");
   if (!id) {
     res.status(400).json({ error: "thiếu id lệnh" });

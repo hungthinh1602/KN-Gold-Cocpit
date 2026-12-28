@@ -7,6 +7,7 @@ echo Dung ban dang chay (neu co)...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0dung.ps1"
 timeout /t 2 /nobreak >nul
 start "BLV-Bridge" /min "%~dp0..\mt5-bridge\CHAY-BRIDGE.bat"
+start "BLV-Bridge-Gia" /min "%~dp0..\mt5-bridge\CHAY-BRIDGE-GIA.bat"
 timeout /t 3 /nobreak >nul
 start "BLV-Server" /min "%~dp0chay-server-vong.bat"
 set "PORT=8788"

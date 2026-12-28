@@ -6,7 +6,7 @@ export type Layers = Record<string, boolean | undefined>;
 /** Nút lớp chính (hàng 2 của thanh điều khiển chart). Cảnh báo giá luôn hiện — quản lý ở nút 🔔 hàng 1. */
 export const MAIN_LAYERS = [
   { key: "struct", label: "Cấu trúc", en: "Structure" },
-  { key: "sd", label: "Cung/Cầu", en: "Supply/Demand" },
+  { key: "sd", label: "Hỗ trợ/Kháng cự", en: "Support/Resistance" },
   { key: "smcM", label: "SMC", en: "SMC" },
   { key: "ictM", label: "ICT", en: "ICT" },
   { key: "crtM", label: "CRT", en: "CRT" },

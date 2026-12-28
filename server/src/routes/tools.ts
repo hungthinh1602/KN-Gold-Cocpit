@@ -13,14 +13,16 @@ import express, { Router, type Request, type Response } from "express";
 import {
   addAlert, addDrawing, alertsPayload, deleteAlert, deleteDrawing, drawingsPayload, updateAlert, updateDrawing,
 } from "../tools/service.js";
+import { viewerOf } from "../auth/auth.js";
 
 export const toolsRouter = Router();
 const json = express.json({ limit: "10kb" });
 
 /** Bọc xử lý: lỗi dữ liệu → 400, không thấy → 404. */
-const handle = (fn: (body: Record<string, unknown>) => unknown) => async (req: Request, res: Response) => {
+const handle = (fn: (body: Record<string, unknown>, owner: string) => unknown) => async (req: Request, res: Response) => {
   try {
-    const out = await fn((req.body ?? {}) as Record<string, unknown>);
+    const { owner } = await viewerOf(req);
+    const out = await fn((req.body ?? {}) as Record<string, unknown>, owner);
     if (out === false) res.status(404).json({ error: "không tìm thấy" });
     else res.json({ ok: true, item: out === true ? undefined : out });
   } catch (e) {
@@ -28,12 +30,21 @@ const handle = (fn: (body: Record<string, unknown>) => unknown) => async (req: R
   }
 };
 
-toolsRouter.get("/alerts", (_req, res) => res.json(alertsPayload()));
-toolsRouter.post("/alerts", json, handle((b) => addAlert(b.price, b.note)));
-toolsRouter.post("/alerts/update", json, handle((b) => updateAlert(String(b.id ?? ""), { price: b.price, note: b.note })));
-toolsRouter.post("/alerts/delete", json, handle((b) => deleteAlert(String(b.id ?? ""))));
+const view = (fn: (owner: string) => object) => async (req: Request, res: Response) => {
+  try {
+    const v = await viewerOf(req);
+    res.json({ ...fn(v.owner), admin: v.admin });
+  } catch (e) {
+    res.status(503).json({ error: (e as Error).message });
+  }
+};
 
-toolsRouter.get("/drawings", (_req, res) => res.json(drawingsPayload()));
-toolsRouter.post("/drawings", json, handle((b) => addDrawing(b)));
-toolsRouter.post("/drawings/update", json, handle((b) => updateDrawing(String(b.id ?? ""), { price: b.price, note: b.note })));
-toolsRouter.post("/drawings/delete", json, handle((b) => deleteDrawing(String(b.id ?? ""))));
+toolsRouter.get("/alerts", view((o) => alertsPayload(o)));
+toolsRouter.post("/alerts", json, handle((b, o) => addAlert(o, b.price, b.note)));
+toolsRouter.post("/alerts/update", json, handle((b, o) => updateAlert(o, String(b.id ?? ""), { price: b.price, note: b.note })));
+toolsRouter.post("/alerts/delete", json, handle((b, o) => deleteAlert(o, String(b.id ?? ""))));
+
+toolsRouter.get("/drawings", view((o) => drawingsPayload(o)));
+toolsRouter.post("/drawings", json, handle((b, o) => addDrawing(o, b)));
+toolsRouter.post("/drawings/update", json, handle((b, o) => updateDrawing(o, String(b.id ?? ""), { price: b.price, note: b.note })));
+toolsRouter.post("/drawings/delete", json, handle((b, o) => deleteDrawing(o, String(b.id ?? ""))));

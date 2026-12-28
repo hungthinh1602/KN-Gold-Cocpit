@@ -1,5 +1,5 @@
 /**
- * Vẽ lớp phủ canvas trên chart: vùng Cung/Cầu, Cấu trúc sóng, thành phần mô hình SMC/ICT/CRT.
+ * Vẽ lớp phủ canvas trên chart: vùng Hỗ trợ/Kháng cự, Cấu trúc sóng, thành phần mô hình SMC/ICT/CRT.
  * Hàm thuần — nhận bộ đổi toạ độ (thời gian → x, giá → y) từ AiChart.
  */
 import type { Candle, SchoolModel, Timeframe, Wave, Zone } from "../../../api/types";
@@ -11,7 +11,7 @@ export interface Painter {
   Y: (p: number) => number | null;    // giá → y
   W: number;                          // bề rộng vùng vẽ (không tính trục giá)
   light?: boolean;                    // nền sáng → các màu xám nhạt đậm hơn cho dễ nhìn
-  en?: boolean;                       // nhãn tiếng Anh (Demand/Supply)
+  en?: boolean;                       // nhãn tiếng Anh (Support/Resistance)
 }
 
 const FONT = "600 10px 'IBM Plex Mono',monospace";
@@ -66,7 +66,7 @@ export function drawZones(p: Painter, sets: { tf: Timeframe | null; zones: Zone[
       const ym = p.Y(z.mid);
       if (ym != null) line(p, x1, ym, x2, ym, stroke, 1, [4, 3]);
       ctx.fillStyle = `rgba(${col},${z.mitigated ? 0.55 : 1})`;
-      ctx.fillText((S.tf ? TF_SHORT[S.tf] + " · " : "") + (z.bias === 1 ? (p.en ? "Demand" : "Cầu") : (p.en ? "Supply" : "Cung")) + (z.ok ? " OK" : ""), x1 + 3, z.bias === 1 ? top + ht + 11 : top - 3);
+      ctx.fillText((S.tf ? TF_SHORT[S.tf] + " · " : "") + (z.bias === 1 ? (p.en ? "Support" : "Hỗ trợ") : (p.en ? "Resistance" : "Kháng cự")), x1 + 3, z.bias === 1 ? top + ht + 11 : top - 3);
       if (S.tf) {
         ctx.lineWidth = 2;
         ctx.strokeStyle = stroke;

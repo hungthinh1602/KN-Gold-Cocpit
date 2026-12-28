@@ -14,12 +14,12 @@ export function fvgs(bars: Bar[], lookback = 60, maxOut = 3): Finding[] {
       const low = a.high;
       const high = c.low;
       if (!bars.slice(i + 1).some((b) => b.low <= low))
-        out.push(finding("SMC", "FVG", "FVG tăng (gap cầu)", "bull", low, high, null, "Vùng cầu chưa lấp — hỗ trợ tiềm năng"));
+        out.push(finding("SMC", "FVG", "FVG tăng", "bull", low, high, null, "Vùng hỗ trợ chưa lấp"));
     } else if (a.low > c.high) {
       const low = c.high;
       const high = a.low;
       if (!bars.slice(i + 1).some((b) => b.high >= high))
-        out.push(finding("SMC", "FVG", "FVG giảm (gap cung)", "bear", low, high, null, "Vùng cung chưa lấp — kháng cự tiềm năng"));
+        out.push(finding("SMC", "FVG", "FVG giảm", "bear", low, high, null, "Vùng kháng cự chưa lấp"));
     }
   }
   return out.slice(-maxOut);
@@ -36,14 +36,14 @@ export function orderBlocks(bars: Bar[], lookback = 60, maxOut = 2): Finding[] {
     if (moved > 0.8 * a) {
       for (let j = i - 1; j > Math.max(0, i - 6); j--) {
         if (isDown(bars[j])) {
-          out.push(finding("SMC", "OB", "Order Block tăng", "bull", bars[j].low, bars[j].high, null, "Nến giảm cuối trước cú đẩy tăng — vùng cầu"));
+          out.push(finding("SMC", "OB", "Order Block tăng", "bull", bars[j].low, bars[j].high, null, "Nến giảm cuối trước cú đẩy tăng — vùng hỗ trợ"));
           break;
         }
       }
     } else if (moved < -0.8 * a) {
       for (let j = i - 1; j > Math.max(0, i - 6); j--) {
         if (isUp(bars[j])) {
-          out.push(finding("SMC", "OB", "Order Block giảm", "bear", bars[j].low, bars[j].high, null, "Nến tăng cuối trước cú đẩy giảm — vùng cung"));
+          out.push(finding("SMC", "OB", "Order Block giảm", "bear", bars[j].low, bars[j].high, null, "Nến tăng cuối trước cú đẩy giảm — vùng kháng cự"));
           break;
         }
       }

@@ -30,6 +30,7 @@ export function Assessment({ d }: { d: MacroData }) {
       : press.length ? ` — ${press.join(", ")} cùng gây áp lực bán.`
       : supp.length ? ` — ${supp.join(", ")} đang hỗ trợ.` : ".");
 
+  const day = Number((d.gold as { pct?: number } | null | undefined)?.pct) || 0;   // điểm đã cân thêm giá trong ngày
   const w = d.gold?.pct5;
   const m = d.gold?.pctM;
   let trend: JSX.Element | null = null;
@@ -54,8 +55,8 @@ export function Assessment({ d }: { d: MacroData }) {
   return (
     <div className="assess">
       <span className="lb">{en ? "Gold outlook" : "Nhận định vàng"}</span>
-      {en ? <>Macro is <b className={cls}>{lean}</b> for gold{tail} {trend}</>
-        : <>Vĩ mô đang <b className={cls}>{lean}</b> với vàng{tail} {trend}</>}
+      {en ? <>Counting today&apos;s move ({pct1(day)}), gold is <b className={cls}>{lean}</b>{tail} {trend}</>
+        : <>Tính cả giá hôm nay ({pct1(day)}), vàng đang <b className={cls}>{lean}</b>{tail} {trend}</>}
       {hi && (
         <span className="watch">
           ⏰ {en ? "Key event:" : "Mốc cần canh:"} <b>{hi.title}</b> — {en ? weekdayEn(hi.wd) : hi.wd} {hi.day} {hi.time} {en ? "(Vietnam time)." : "(giờ VN)."}

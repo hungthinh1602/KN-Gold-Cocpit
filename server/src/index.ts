@@ -1,3 +1,4 @@
+import { eaRouter } from "./lab/ea-router.js";
 /**
  * Buồng Lái Vàng — server Node.js.
  * Phục vụ API (/api/*), webhook TradingView và giao diện React đã build (web/dist).
@@ -15,6 +16,9 @@ import { apiRouter } from "./routes/api.js";
 import { marketRouter } from "./routes/market.js";
 import { toolsRouter } from "./routes/tools.js";
 import { publicRouter } from "./routes/public.js";
+import { labRouter } from "./lab/router.js";
+import { labGuard } from "./lab/guard.js";
+import { labVisits } from "./lab/visits.js";
 import { startAlertWatch } from "./tools/service.js";
 import { webhookRouter } from "./routes/webhook.js";
 import { startMacro } from "./macro/service.js";
@@ -47,10 +51,13 @@ const PUBLIC_FILE = /^\/(manifest\.webmanifest|sw\.js|icons\/[\w.-]+\.png|assets
 const serveDist = express.static(webDist);
 app.use((req, res, next) => (PUBLIC_FILE.test(req.path) ? serveDist(req, res, next) : next()));
 
+app.use(labVisits);                                            // đếm lượt truy cập
 app.use(publicRouter(webDist));                                // trang giới thiệu + số liệu công khai
 
 app.use(express.json({ limit: "200kb" }));
 app.get("/auth", accountPage);
+app.use("/api", eaRouter);                                  // EA trong MT5 (chỉ từ 127.0.0.1, không qua đăng nhập)
+app.use(labGuard);                                             // giấu tài khoản riêng của chủ web
 app.use(accountRouter);                                        // các route tài khoản tự kiểm tra session/role
 app.get("/dang-nhap", sharedLoginPage);                        // mật khẩu chung — cửa dự phòng cho admin
 app.post("/login", express.urlencoded({ extended: false }), loginHandler);
@@ -58,6 +65,7 @@ app.use(requireAuth);                                          // mọi thứ sa
 app.use("/api", marketRouter);
 app.use("/api", apiRouter);
 app.use("/api", toolsRouter);
+app.use("/api", labRouter);                                   // mục Chỉ báo: admin + mật khẩu riêng
 
 // Giao diện React (bản build). Khi dev, Vite chạy riêng ở cổng 5173 và proxy /api về đây.
 app.use(serveDist);
