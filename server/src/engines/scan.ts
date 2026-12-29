@@ -64,8 +64,14 @@ export function build(barsByTf: Partial<Record<Timeframe, Bar[]>>, price: number
 const fx = (x: unknown) => (typeof x === "number" ? pyFixed(x, 2) : "—");
 const trendOf = (td: Partial<Record<Timeframe, TfData>>, tf: Timeframe) => td[tf]?.structure.trend as Trend | undefined;
 
-function bias(td: Partial<Record<Timeframe, TfData>>): ["bull" | "bear" | "neutral", number] {
-  const s = TF_W.reduce((acc, [tf, w]) => acc + (td[tf] ? (TSIGN[td[tf]!.structure.trend] ?? 0) * w : 0), 0);
+type WaveMap = Record<string, { E?: { trend?: number } } | null | undefined>;
+
+/** Xu hướng CHÍNH = sóng lớn (chỉ báo "Cấu trúc sóng"): 1 tăng, -1 giảm. Cấu trúc fractal chỉ là nhịp ngắn. */
+const mainOf = (td: Partial<Record<Timeframe, TfData>>, wave: WaveMap, tf: Timeframe): number =>
+  wave[tf]?.E?.trend || (TSIGN[td[tf]?.structure.trend ?? ""] ?? 0);
+
+function bias(td: Partial<Record<Timeframe, TfData>>, wave: WaveMap): ["bull" | "bear" | "neutral", number] {
+  const s = TF_W.reduce((acc, [tf, w]) => acc + (td[tf] ? mainOf(td, wave, tf) * w : 0), 0);
   return [s >= 2 ? "bull" : s <= -2 ? "bear" : "neutral", s];
 }
 
@@ -78,18 +84,21 @@ function pickSetup(td: Partial<Record<Timeframe, TfData>>, b: string): [Timefram
   return null;
 }
 
-export function autoText(data: { tf_data: Partial<Record<Timeframe, TfData>>; price: number }): string {
+export function autoText(data: { tf_data: Partial<Record<Timeframe, TfData>>; price: number; wave?: unknown }): string {
   const td = data.tf_data;
+  const wave = (data.wave ?? {}) as WaveMap;
   if (!Object.keys(td).length) return "Chưa đủ dữ liệu nến để phân tích.";
   const price = data.price || 0;
   const L: string[] = ["① XU HƯỚNG ĐA KHUNG"];
   for (const tf of ["D1", "H4", "H1", "M15"] as Timeframe[]) {
     const s = td[tf]?.structure;
     if (!s) continue;
-    L.push(`  • ${tf.padEnd(3)}: ${TREND_VN[s.trend] ?? s.trend}${s.pattern ? ` (${s.pattern})` : ""} · ` +
+    const main = mainOf(td, wave, tf);
+    L.push(`  • ${tf.padEnd(3)}: Chính ${main > 0 ? "TĂNG" : main < 0 ? "GIẢM" : "CHƯA RÕ"} · ` +
+      `nhịp ngắn ${TREND_VN[s.trend] ?? s.trend}${s.pattern ? ` (${s.pattern})` : ""} · ` +
       `${EVENT_VN[s.event ?? ""] ?? s.event ?? ""} · HT ${fx(s.support)} / KC ${fx(s.resistance)}`);
   }
-  const [b, score] = bias(td);
+  const [b, score] = bias(td, wave);
   L.push("", "② NHẬN ĐỊNH");
   if (b === "neutral") {
     L.push(`  Các khung chưa đồng thuận (điểm ${signed(score)}) → thị trường giằng co, ưu tiên ĐỨNG NGOÀI hoặc đánh biên độ nhỏ, chờ H4 xác nhận hướng.`);
@@ -99,9 +108,9 @@ export function autoText(data: { tf_data: Partial<Record<Timeframe, TfData>>; pr
     L.push(`  Thiên hướng chung nghiêng ${word} (điểm ${signed(score)}) → ưu tiên ${b === "bull" ? "MUA" : "BÁN"} theo xu hướng.`);
     const h1 = trendOf(td, "H1");
     const m15 = trendOf(td, "M15");
-    if (h1 && (TSIGN[h1] ?? 0) * dirSign < 0)
-      L.push(`  H1 đang đi NGƯỢC khung lớn (nhịp hồi) → chờ H1/M15 đổi cấu trúc (CHoCH) quay lại theo hướng ${word} rồi mới vào.`);
-    else if (m15 && (TSIGN[m15] ?? 0) * dirSign < 0)
+    if (mainOf(td, wave, "H1") * dirSign < 0 || (h1 && (TSIGN[h1] ?? 0) * dirSign < 0))
+      L.push(`  H1 đang đi NGƯỢC xu hướng chính → chờ nhịp hồi xong (H1/M15 đổi cấu trúc quay lại hướng ${word}) rồi mới vào.`);
+    else if (mainOf(td, wave, "M15") * dirSign < 0 || (m15 && (TSIGN[m15] ?? 0) * dirSign < 0))
       L.push(`  M15 đang điều chỉnh → canh điểm vào khi M15 phá cấu trúc theo hướng ${word}.`);
   }
   L.push("", "③ KỊCH BẢN CHÍNH");

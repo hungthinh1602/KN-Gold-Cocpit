@@ -78,7 +78,7 @@ export function AlertsPanel({ price, tf }: { price: number | null; tf: Timeframe
       <div className="pop-grp">{t("Tự báo", "Automatic alerts")}</div>
       <label className="check">
         <input type="checkbox" checked={zoneOn} onChange={() => setZoneAlerts(!zoneOn)} />
-        {t("Báo khi giá vào vùng Cung/Cầu, OTE, chạm Strong/Weak", "Alert when price enters supply/demand, OTE, or hits Strong/Weak")} · {tf}
+        {t("Báo khi giá vào vùng Hỗ trợ/Kháng cự, OTE, chạm Strong/Weak", "Alert when price enters support/resistance, OTE, or hits Strong/Weak")} · {tf}
       </label>
       <div className="pop-hint">{t("Mẹo: kéo đường cảnh báo trên chart để dời giá. Server canh giá 24/7.", "Tip: drag an alert line on the chart to move it. The server watches 24/7.")}</div>
     </div>

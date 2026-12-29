@@ -80,7 +80,7 @@ export function hasAccess(u: { role: Role; access_kind: AccessKind | "" | null; 
 }
 
 export interface PublicAccount {
-  username: string; email: string | null; full_name: string; avatar: string; role: Role; status: Status; lock_reason: string;
+  username: string; email: string | null; full_name: string; phone: string; avatar: string; role: Role; status: Status; lock_reason: string;
   vip_tier: string; vip_expiry: number | null; has_password: boolean; must_change_password: boolean; google_linked: boolean;
   ib_broker: string; ib_account: string; claim_broker: string; claim_account: string; claim_at: number | null; source: string;
   access_kind: AccessKind | ""; access_until: number | null; access_ok: boolean; days_left: number | null; renew_requested_at: number | null;
@@ -126,7 +126,7 @@ export function tempPassword(len = 10): string {
 
 export function publicUser(u: Account): PublicAccount {
   return {
-    username: u.username, email: u.email, full_name: u.full_name, avatar: u.avatar, role: u.role, status: u.status, lock_reason: u.lock_reason,
+    username: u.username, email: u.email, full_name: u.full_name, phone: u.phone ?? "", avatar: u.avatar, role: u.role, status: u.status, lock_reason: u.lock_reason,
     vip_tier: u.vip_tier, vip_expiry: u.vip_expiry, has_password: Boolean(u.password_hash), must_change_password: Boolean(u.must_change_password),
     google_linked: Boolean(u.google_sub), ib_broker: u.ib_broker, ib_account: u.ib_account,
     claim_broker: u.claim_broker, claim_account: u.claim_account, claim_at: u.claim_at, source: u.source,

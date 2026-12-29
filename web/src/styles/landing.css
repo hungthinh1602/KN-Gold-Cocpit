@@ -72,6 +72,21 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "IBM P
 .lp .float-ord .t { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; }
 .lp .float-ord .l { color: var(--dim); font-family: "IBM Plex Mono", monospace; display: flex; justify-content: space-between; }
 
+.lp .mock-body { display: grid; grid-template-columns: minmax(0, 1fr) 208px; }
+.lp .mock-chart { position: relative; min-width: 0; }
+.lp .mock-body .lp-canvas { height: 372px; }
+.lp .mock-live { border-left: 1px solid var(--border); padding: 9px; display: flex; flex-direction: column; gap: 8px; font-size: .68rem; }
+.lp .mock-live .lh { display: flex; justify-content: space-between; align-items: center; font-size: .72rem; }
+.lp .mock-live .lh span { font-size: .6rem; font-weight: 700; color: var(--gold); border: 1px solid #e8b65a55; border-radius: 6px; padding: 1px 6px; }
+.lp .mock-live .lc { border: 1px solid var(--border); border-left: 3px solid var(--up); border-radius: 9px; padding: 6px 8px; background: var(--surface-2); }
+.lp .mock-live .lc.s { border-left-color: #f2685f; }
+.lp .mock-live .r { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.lp .mock-live .m { color: var(--dim); font-family: "IBM Plex Mono", monospace; font-size: .6rem; line-height: 1.6; white-space: nowrap; overflow: hidden; }
+.lp .mock-live .chips i { font-style: normal; font-size: .56rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 5px; margin-left: 3px; color: var(--dim); }
+.lp .mock-live .chips i.on { color: var(--up); border-color: #3ccf9188; }
+@media (min-width: 961px) { .lp .hero .wrap { grid-template-columns: .82fr 1.18fr; } }
+@media (max-width: 600px) { .lp .mock-body { grid-template-columns: 1fr; } .lp .mock-body .lp-canvas { height: 260px; } .lp .mock-live { border-left: 0; border-top: 1px solid var(--border); } }
+
 /* các phần */
 .lp section { padding: 84px 0; }
 .lp .sec-head { max-width: 680px; margin: 0 auto 44px; text-align: center; }

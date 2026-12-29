@@ -49,6 +49,20 @@ export async function isAuthed(req: Request): Promise<boolean> {
   return sessionUsable(await sessionOf(req));
 }
 
+/**
+ * Người đang dùng công cụ chart. owner "" = đồ của KN (admin / mật khẩu chung / máy dev);
+ * khách: owner = tên đăng nhập, chỉ sửa được đồ của mình.
+ */
+export async function viewerOf(req: Request): Promise<{ admin: boolean; owner: string }> {
+  const pw = config.webPassword();
+  const admin = { admin: true, owner: "" };
+  if (pw && cookieOf(req, COOKIE) === token(pw)) return admin;
+  const s = await sessionOf(req);
+  if (s && sessionUsable(s)) return s.role === "admin" ? admin : { admin: false, owner: s.username };
+  if (!pw && !db.configured) return admin;
+  return { admin: false, owner: "?" };                          // không xác định được → không thấy, không sửa đồ của ai
+}
+
 const loginHtml = (err = "") => LOGIN_PAGE.replace("__ERR__", err ? `<div class="err">${err}</div>` : "");
 
 /** Middleware: chặn khi chưa đăng nhập (API trả 401, trang chủ "/" chuyển sang trang giới thiệu, trang khác trả form đăng nhập). */
@@ -76,6 +90,15 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
 }
 
 export function accountPage(_req: Request, res: Response) { res.type("html").send(ACCOUNT_PAGE); }
+
+/**
+ * GET /dang-nhap — cửa vào bằng mật khẩu chung (web_password.txt / GOLD_WEB_PASS), giữ làm đường dự phòng cho admin
+ * kể cả khi đã bật tài khoản thành viên. Không có mật khẩu chung → chuyển sang /auth.
+ */
+export function sharedLoginPage(_req: Request, res: Response) {
+  if (config.webPassword()) res.type("html").send(loginHtml());
+  else res.redirect(302, db.configured ? "/auth" : "/");
+}
 
 /** POST /login — form đăng nhập. Sai mật khẩu chờ 1.5s (chống dò). */
 export async function loginHandler(req: Request, res: Response) {

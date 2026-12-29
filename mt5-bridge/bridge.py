@@ -31,6 +31,7 @@ import MetaTrader5 as mt5
 
 PORT = int(os.environ.get("BRIDGE_PORT", "8790"))
 WANT_LOGIN = int(os.environ.get("MT5_LOGIN", "220216454"))
+MATCH = os.environ.get("MT5_MATCH", "").upper()   # chỉ nhận MT5 của sàn này (vd OANDA)
 DEFAULT_PATH = r"C:\Program Files\MetaTrader 5\terminal64.exe"
 CALL_TIMEOUT = 30            # giây — lệnh gọi MT5 kẹt quá mức này thì bỏ, kết nối lại
 GOLD_NAMES = ("XAUUSD", "XAUUSDm", "XAUUSD.", "GOLD", "GOLDm")
@@ -66,7 +67,8 @@ def _connect():
     if time.time() < _state["next_try"]:
         return False
     paths, seen = [], set()
-    for p in _running_paths() + [os.environ.get("MT5_PATH", ""), DEFAULT_PATH]:
+    own = [os.environ.get("MT5_PATH", "")] if MATCH else []
+    for p in own + _running_paths() + [os.environ.get("MT5_PATH", ""), DEFAULT_PATH]:
         if p and p.lower() not in seen and os.path.isfile(p):
             seen.add(p.lower())
             paths.append(p)
@@ -76,10 +78,11 @@ def _connect():
             if not mt5.initialize(path=p):
                 continue
             acc = mt5.account_info()
-            if acc and (acc.login == WANT_LOGIN or (WANT_LOGIN == 0 and acc.login)):
+            if acc and (acc.login == WANT_LOGIN or (WANT_LOGIN == 0 and acc.login)) and MATCH in ("%s %s" % (acc.company, acc.server)).upper():
                 sym = next((n for n in GOLD_NAMES if mt5.symbol_info(n) is not None), None)
                 if sym is None:
                     xs = [s.name for s in (mt5.symbols_get() or []) if "XAU" in s.name.upper()]
+                    xs.sort(key=lambda n: not n.upper().startswith("XAUUSD"))
                     sym = xs[0] if xs else None
                 if sym:
                     mt5.symbol_select(sym, True)
@@ -156,6 +159,16 @@ def rates(tf, count):
     return _call(f)
 
 
+def ticks(since, count):
+    """Nhịp giá bid từ mốc `since` (giây, giờ máy chủ): [[mili giây, giá], ...]."""
+    def f():
+        r = mt5.copy_ticks_from(_state["symbol"], since, count, mt5.COPY_TICKS_INFO)
+        if r is None:
+            raise RuntimeError("MT5 không trả nhịp giá")
+        return [[int(x["time_msc"]), float(x["bid"])] for x in r if x["bid"] > 0]
+    return _call(f)
+
+
 def orders():
     def f():
         return [{"ticket": o.ticket, "type": o.type, "price_open": o.price_open, "sl": o.sl, "tp": o.tp,
@@ -203,6 +216,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(tick())
             elif u.path == "/rates":
                 self._send(rates(q.get("tf", "H1").upper(), max(1, min(20000, int(q.get("count", "1500"))))))
+            elif u.path == "/ticks":
+                self._send(ticks(int(q["from"]), max(1, min(20000, int(q.get("count", "20000"))))))
             elif u.path == "/orders":
                 self._send(orders())
             elif u.path == "/positions":
@@ -215,13 +230,61 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"error": str(e)}, 503)
 
 
+def _die(code, why):
+    """Thoát hẳn để CHAY-BRIDGE.bat bật lại cầu nối sạch (thay vì sống dở chết dở)."""
+    try:
+        print("Bridge tu khoi dong lai: %s" % why, flush=True)
+    finally:
+        os._exit(code)
+
+
+def _watchdog():
+    """Tự gọi /health mỗi 60s. Hết RAM (MemoryError) có thể làm cầu nối vẫn chạy nhưng không trả lời ai —
+    2 lần liền không trả lời thì tự thoát để được bật lại."""
+    import time
+    import urllib.request
+    fails = 0
+    time.sleep(90)
+    while True:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/health" % PORT, timeout=CALL_TIMEOUT + 20) as r:
+                r.read()
+            fails = 0
+        except urllib.error.HTTPError:
+            fails = 0                      # trả 503 (MT5 chưa sẵn) vẫn là còn sống
+        except MemoryError:
+            _die(4, "het RAM")
+        except Exception:
+            fails += 1
+            if fails >= 2:
+                _die(5, "khong tu tra loi /health")
+        time.sleep(60)
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+
+    # Hết RAM trong luồng phụ chỉ in "Exception ignored..." rồi treo → bắt lại và tự thoát.
+    def _unraisable(u):
+        if isinstance(u.exc_value, MemoryError):
+            _die(4, "het RAM (MemoryError)")
+        sys.__unraisablehook__(u)
+
+    def _thread_exc(a):
+        if issubclass(a.exc_type, MemoryError):
+            _die(4, "het RAM (MemoryError)")
+        threading.__excepthook__(a)
+
+    sys.unraisablehook = _unraisable
+    threading.excepthook = _thread_exc
+
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)   # chỉ nội bộ máy, không mở ra Internet
+    srv.daemon_threads = True
     print("MT5 bridge chay tai http://127.0.0.1:%d (%s)" % (PORT, ("TK %d" % WANT_LOGIN) if WANT_LOGIN else "nhan moi TK - che do demo"))
+    threading.Thread(target=_watchdog, daemon=True).start()
     srv.serve_forever()
 
 

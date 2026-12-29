@@ -127,7 +127,7 @@ export interface Mt5Status {
 
 export interface WebhookStatus { last?: { ts: number; ok: boolean; msg: string } | null; err?: string | null }
 
-export interface OrdersData { orders: Order[]; now: number; mt5: Mt5Status; webhook?: WebhookStatus }
+export interface OrdersData { orders: Order[]; now: number; mt5: Mt5Status; webhook?: WebhookStatus; admin?: boolean }
 
 /** Thống kê hiệu suất tín hiệu (/api/stats). */
 export interface StatsBucket { key: string; trades: number; win: number; loss: number; winrate: number | null; pips: number; avg: number | null; pf: number | null }

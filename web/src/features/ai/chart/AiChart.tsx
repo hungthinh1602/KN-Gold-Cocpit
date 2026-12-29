@@ -4,7 +4,7 @@
  * Thao tác tay: vẽ đường ngang / hộp, bấm chart đặt cảnh báo giá, kéo đường (cảnh báo / đường ngang) để dời,
  * bấm vào hình để chọn, phím Delete để xoá hình đang chọn.
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createChart, type IChartApi, type IPriceLine, type ISeriesApi, type LineStyle, type SeriesType, type UTCTimestamp,
 } from "lightweight-charts";
@@ -293,7 +293,7 @@ export function AiChart(props: AiChartProps) {
       }
       if (propsRef.current.layers.draw) {
         const s = hitShape({ ...g, ctx: null as never }, shapesRef.current, x, y);
-        if (s) return { kind: "drawing", id: s.id, price: s.price, line: s.kind === "hline" };
+        if (s) return { kind: "drawing", id: s.id, price: s.price, line: s.kind === "hline" && !shapesRef.current.some((d) => d.id === s.id && (d as { ro?: boolean }).ro) };
       }
       return null;
     };
@@ -428,6 +428,22 @@ export function AiChart(props: AiChartProps) {
     drawOverlay();
   };
 
+  // ---------------------------------------------------------------- nút A (tự co giá, về nến mới nhất) / L (thang log)
+  const [logScale, setLogScale] = useState(() => localStorage.getItem("ailog") === "1");
+  useEffect(() => {
+    chartRef.current?.priceScale("right").applyOptions({ mode: logScale ? 1 : 0 });
+    localStorage.setItem("ailog", logScale ? "1" : "0");
+    const id = requestAnimationFrame(drawOverlay);
+    return () => cancelAnimationFrame(id);
+  }, [logScale, drawOverlay]);
+  const autoFit = () => {
+    const chart = chartRef.current, n = propsRef.current.candles.length;
+    if (!chart || !n) return;
+    chart.priceScale("right").applyOptions({ autoScale: true });
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VIEW_BARS), to: n + RIGHT_GAP });
+    requestAnimationFrame(drawOverlay);
+  };
+
   // ---------------------------------------------------------------- vẽ lại lớp phủ sau mỗi lần đổi dữ liệu/lớp
   useEffect(() => {
     const id = requestAnimationFrame(drawOverlay);
@@ -453,6 +469,13 @@ export function AiChart(props: AiChartProps) {
     <div ref={wrapRef} className="ai-chartwrap">
       <div ref={boxRef} className="ai-chart" />
       <canvas ref={canvasRef} className="ai-ov" />
+      <div style={{ position: "absolute", right: 6, bottom: 3, display: "flex", gap: 4, zIndex: 5 }}>
+        {([["A", false, autoFit, lang === "en" ? "Auto fit" : "Tự co cho vừa nến"], ["L", logScale, () => setLogScale(!logScale), lang === "en" ? "Log scale" : "Thang log"]] as const).map(([k, on, fn, tip]) => (
+          <button key={k} type="button" title={tip} onClick={fn}
+            style={{ width: 24, height: 24, borderRadius: 5, border: "1px solid rgba(128,140,160,.5)", cursor: "pointer", fontWeight: 700, fontSize: 12,
+              background: on ? "#1f2937" : "rgba(255,255,255,.92)", color: on ? "#fff" : "#1f2937" }}>{k}</button>
+        ))}
+      </div>
       {tool && <div className="ai-tool-layer" onPointerDown={onToolDown} onPointerMove={onToolMove} onPointerUp={onToolUp} />}
       {tool && (
         <div className="tool-hint-float">

@@ -27,6 +27,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;text-align:left;font-size:14px}.kv span{color:#9ca3af}
 .who{display:flex;align-items:center;gap:10px;margin-bottom:14px}.who img{width:38px;height:38px;border-radius:50%}.who small{display:block;color:#9ca3af}
 [hidden]{display:none!important}details summary{cursor:pointer;color:#c7cbd1;font-size:14px;margin-top:6px}
+details.pick{border:1px solid #30343c;border-radius:10px;padding:10px 12px;margin-top:10px}details.pick[open]{border-color:#e5b53a}details.pick>summary{margin:0;font-weight:600;color:#e8e6e1}
 </style></head><body><main class="card">
 <h1>KN Coffee Trading</h1><p class="muted">Buồng Lái Vàng · dành cho khách thuộc hệ thống KN</p>
 
@@ -47,6 +48,7 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
     <details id="reg-d"><summary>Đăng ký tài khoản mới</summary>
       <form id="f-reg"><label>Họ tên</label><input name="full_name" maxlength="80" required autocomplete="name">
         <label>Email</label><input name="email" type="email" required autocomplete="email">
+        <label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required autocomplete="tel" placeholder="Để admin liên hệ bạn">
         <label>Mật khẩu (ít nhất 8 ký tự)</label><input name="password" type="password" minlength="8" required autocomplete="new-password">
         <button class="primary">Đăng ký</button></form>
       <p class="muted" style="margin:8px 0 0">Đăng ký xong tài khoản ở trạng thái chờ duyệt: khách đã mở tài khoản sàn qua link KN gửi thông tin sàn, khách ngoài gửi thông tin liên hệ để admin duyệt.</p>
@@ -71,15 +73,17 @@ textarea{min-height:64px;resize:vertical}button,.btn{display:inline-flex;align-i
   <h2 id="w-title"></h2><p><span id="w-badge" class="badge"></span></p>
   <p id="w-text" class="muted"></p>
   <div id="w-claim" class="box" hidden></div>
-  <details id="w-form-wrap" open><summary>Tôi đã mở tài khoản sàn qua link KN: gửi thông tin để được duyệt nhanh hơn</summary>
-    <form id="f-claim"><label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
+  <details id="w-form-wrap" class="pick" open><summary>✅ Tôi đã mở tài khoản sàn qua link KN</summary>
+    <p class="muted" style="margin:8px 0 0">Để lại số điện thoại và chọn sàn, số tài khoản (nếu nhớ) để admin đối chiếu nhanh hơn.</p>
+    <form id="f-claim"><label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required placeholder="Để admin liên hệ bạn">
+      <label>Sàn bạn đã mở tài khoản qua link KN</label><select name="broker" id="broker"><option value="">— Chưa rõ / không nhớ —</option></select>
       <label>Số tài khoản / userId <span id="acc-req" class="muted"></span></label><input name="account" maxlength="40" inputmode="numeric">
       <label>Ghi chú (không bắt buộc)</label><textarea name="note" maxlength="300" placeholder="Ví dụ: đăng ký sàn bằng email khác, tên Telegram…"></textarea>
       <button class="primary">Gửi cho admin</button></form>
   </details>
   <p id="m-wait" class="msg" role="status"></p>
   <div class="row"><a id="ib-link" class="btn ghost" target="_blank" rel="noopener" hidden>🏦 Mở tài khoản qua link KN</a><a class="btn tg tg-link" target="_blank" rel="noopener">✈️ Liên hệ admin</a></div>
-  <details id="w-outside" open><summary>Tôi là khách ngoài (chưa mở tài khoản sàn qua link KN)</summary>
+  <details id="w-outside" class="pick"><summary>Tôi là khách ngoài (chưa mở tài khoản sàn qua link KN)</summary>
     <p id="w-outside-text" class="muted" style="margin:8px 0 0">Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.</p>
     <form id="f-outside"><label>Họ tên</label><input name="full_name" maxlength="80" required>
       <label>Số điện thoại / Zalo / Telegram</label><input name="phone" maxlength="60" required placeholder="Để admin liên hệ bạn">
@@ -156,6 +160,7 @@ function route(u) {
     ? "Gửi thông tin liên hệ để admin xem xét cho dùng, hoặc mua gói để dùng ngay sau khi chuyển khoản."
     : "Gửi thông tin liên hệ, admin sẽ liên hệ và duyệt cho bạn dùng. Duyệt xong trang tự chuyển vào.";
   if (u.full_name && !$("#f-outside").full_name.value) $("#f-outside").full_name.value = u.full_name;
+  if (u.phone) ["#f-claim", "#f-outside"].forEach(function (id) { if (!$(id).phone.value) $(id).phone.value = u.phone; });
   show("v-wait");
   startPoll();
 }
@@ -290,7 +295,7 @@ $("#f-reg").onsubmit = function (e) {
   e.preventDefault();
   var f = new FormData(e.target);
   say($("#m-reg"), "Đang đăng ký…", true);
-  api("/api/auth/register", { email: f.get("email"), full_name: f.get("full_name"), password: f.get("password") }).then(function (d) {
+  api("/api/auth/register", { email: f.get("email"), full_name: f.get("full_name"), phone: f.get("phone"), password: f.get("password") }).then(function (d) {
     if (!d.ok) { say($("#m-reg"), d.error || "Không đăng ký được"); return; }
     return api("/api/auth/login", { login: f.get("email"), password: f.get("password"), remember: true }).then(function (l) {
       if (!l.ok) { say($("#m-reg"), "Đã đăng ký. Hãy đăng nhập ở trên."); $("#reg-d").open = false; return; }
@@ -318,6 +323,9 @@ $("#f-outside").onsubmit = function (e) {
     say($("#m-outside"), "Đã gửi cho admin. Admin sẽ liên hệ và duyệt sớm — trang tự chuyển khi xong.", true); route(d.user);
   });
 };
+["#w-form-wrap", "#w-outside"].forEach(function (id, i, all) {
+  $(id).addEventListener("toggle", function () { if (this.open) $(all[1 - i]).open = false; });
+});
 $("#broker").onchange = function () {
   var need = this.value === "VT Markets" || this.value === "HFM";
   $("#acc-req").textContent = need ? "(bắt buộc với sàn này)" : "(nếu có)";
@@ -327,7 +335,7 @@ $("#f-claim").onsubmit = function (e) {
   e.preventDefault();
   var f = new FormData(e.target);
   say($("#m-wait"), "Đang gửi…", true);
-  api("/api/auth/claim", { broker: f.get("broker"), account: f.get("account"), note: f.get("note") }).then(function (d) {
+  api("/api/auth/claim", { phone: f.get("phone"), broker: f.get("broker"), account: f.get("account"), note: f.get("note") }).then(function (d) {
     if (!d.ok) { say($("#m-wait"), d.error || "Không gửi được"); return; }
     if (d.user.status === "active" && d.user.access_ok) { location.replace("/"); return; }
     say($("#m-wait"), "Đã gửi cho admin. Bạn sẽ được duyệt sớm.", true); route(d.user); $("#w-form-wrap").open = false;

@@ -149,18 +149,28 @@ accountRouter.post("/api/auth/login", asyncRoute(async (req, res) => {
   res.json({ ok: true, user: publicUser(user) });
 }));
 
+/** SĐT (≥ 9 chữ số) hoặc tên Zalo/Telegram dạng @ten — để admin liên hệ. Trả "" nếu không hợp lệ. */
+function contactOf(raw: unknown): string {
+  const v = String(raw ?? "").trim().slice(0, 60);
+  return v.replace(/\D/g, "").length >= 9 || /^@?[A-Za-z0-9_]{5,}$/.test(v) ? v : "";
+}
+const NEED_CONTACT = "Vui lòng nhập số điện thoại / Zalo / Telegram để admin liên hệ";
+
 accountRouter.post("/api/auth/register", asyncRoute(async (req, res) => {
   if (rateLimited(req, "register", 10, 60 * 60_000)) { res.status(429).json({ error: "Thử quá nhiều lần. Đợi một lúc rồi thử lại." }); return; }
   if (!config.allowPasswordRegister()) { res.status(403).json({ error: "Vui lòng đăng ký bằng Gmail" }); return; }
   const email = String(req.body?.email ?? "").trim();
   const password = String(req.body?.password ?? "");
   if (!isEmail(email) || password.length < 8) { res.status(400).json({ error: "Email hợp lệ và mật khẩu tối thiểu 8 ký tự." }); return; }
+  const phone = contactOf(req.body?.phone);
+  if (!phone) { res.status(400).json({ error: NEED_CONTACT }); return; }
   let username = String(req.body?.username ?? "").trim();
   if (username && !/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) { res.status(400).json({ error: "Tên đăng nhập 3–32 ký tự (chữ, số, . _ -)" }); return; }
   if (!username) username = await db.uniqueUsername(email.toLowerCase());          // không nhập → lấy từ phần trước @ của email
   const fullName = String(req.body?.full_name ?? "").trim() || username;
   const result = await db.register(username, email, password, fullName);
   if (result.conflict) { res.status(409).json({ error: "Email này đã đăng ký. Hãy đăng nhập (hoặc nhắn admin nếu quên mật khẩu)." }); return; }
+  await db.patchUser(username, { phone });
   const user = await db.getUser(username);
   if (user) await review(user, "signup");
   res.status(201).json({ ok: true, username, message: "Đăng ký thành công — tài khoản đang chờ xác minh" });
@@ -199,14 +209,17 @@ accountRouter.post("/api/auth/claim", asyncRoute(async (req, res) => {
   const account = String(req.body?.account ?? "").trim().slice(0, 40);
   let note = String(req.body?.note ?? "").trim().slice(0, 300);
   const outside = Boolean(req.body?.outside);
+  // Cả khách KN lẫn khách ngoài đều phải để lại số điện thoại / Zalo / Telegram cho admin liên hệ.
+  const phone = contactOf(req.body?.phone);
+  if (!phone) { res.status(400).json({ error: NEED_CONTACT }); return; }
   if (outside) {
     // Khách ngoài: gửi thông tin liên hệ để admin xem xét (không cần tài khoản sàn).
-    const phone = String(req.body?.phone ?? "").trim().slice(0, 60);
     const name = String(req.body?.full_name ?? "").trim().slice(0, 80);
     if (name.length < 2) { res.status(400).json({ error: "Vui lòng nhập họ tên" }); return; }
-    if (phone.length < 5) { res.status(400).json({ error: "Vui lòng nhập số điện thoại / Zalo / Telegram để admin liên hệ" }); return; }
     note = `[Khách ngoài] ${note}`.trim();
     await db.patchUser(s.username, { full_name: name, phone });
+  } else {
+    await db.patchUser(s.username, { phone });
   }
   if (broker && !(BROKERS as readonly string[]).includes(broker)) { res.status(400).json({ error: "Sàn không hợp lệ" }); return; }
   if (!outside && (broker === "VT Markets" || broker === "HFM") && !account) { res.status(400).json({ error: `${broker} cần số tài khoản / userId` }); return; }

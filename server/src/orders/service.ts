@@ -31,6 +31,7 @@ const save = () => {
   if (db.configured) void db.ordersSave(orders as unknown as Record<string, unknown>[]).catch((e) => console.warn(`[d1] order sync: ${(e as Error).message}`));
 };
 const isActive = (o: Order) => o.state === "pending" || o.state === "open";
+export { orders as knOrders, save as knSave };           // cho routes/kn-web.ts
 
 // ───────────────  LỆNH THEO TIN TRADINGVIEW (chỉ báo KN: tin có mã setup, KHÔNG dùng giá MT5)  ───────────────
 const KN_BUFFER_SEC = 600;                                        // tin sự kiện tới TRƯỚC setup: giữ tối đa 10 phút
@@ -352,7 +353,7 @@ export function clearTestOrders() {
 }
 
 /** Lệnh đã đóng (thắng/thua) của tín hiệu TradingView, không gồm lệnh test và lệnh MT5 cá nhân — cho trang giới thiệu công khai. */
-export const publicClosedOrders = () => orders.filter((o) => !o.test && o.src !== "mt5" && (o.result === "win" || o.result === "loss"));
+export const publicClosedOrders = () => orders.filter((o) => !o.test && (o.result === "win" || o.result === "loss"));
 
 /** Thống kê hiệu suất tín hiệu trên TOÀN BỘ lịch sử lệnh (không giới hạn 500 lệnh như /api/orders). */
 export const ordersStats = (opts: StatsOptions) => signalStats(orders, opts);

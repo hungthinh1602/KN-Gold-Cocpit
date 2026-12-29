@@ -54,4 +54,5 @@ export interface Order {
   win?: boolean;                     // đã báo THẮNG (đạt số pip lời)
   win_pip?: number;                  // số pip tính thắng
   why?: string;                      // lý do hủy (lệnh feed)
+  kn?: boolean;                      // lệnh KN Signal (routes/kn-web.ts): đã có tin riêng vào nhóm, không gửi lại
 }

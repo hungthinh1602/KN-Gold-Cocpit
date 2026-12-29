@@ -26,6 +26,7 @@ export function ChartToolbar({ data, tf, price, layers, onTf, onLayers, full, on
   const tool = useTool();
   const alerts = usePriceAlerts();
   const drawings = useDrawings();
+  const own = drawings.filter((d) => !d.ro).length;
   const sel = useSelected();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const ok = !!data && !data.error;
@@ -42,7 +43,7 @@ export function ChartToolbar({ data, tf, price, layers, onTf, onLayers, full, on
   };
   const erase = () => {
     if (sel?.type === "drawing") void deleteDrawing(sel.id);
-    else if (drawings.length && window.confirm(t(`Xoá hết ${drawings.length} hình đã vẽ?`, `Delete all ${drawings.length} drawings?`))) void deleteDrawing("all");
+    else if (own && window.confirm(t(`Xoá hết ${own} hình đã vẽ?`, `Delete all ${own} drawings?`))) void deleteDrawing("all");
   };
 
   return (
@@ -50,7 +51,7 @@ export function ChartToolbar({ data, tf, price, layers, onTf, onLayers, full, on
       <div className="ctb-row">
         <span className="ctb-px" title={ok && data.updated ? t("Quét lúc ", "Scanned at ") + data.updated : ""}>
           <b className="num">{px2(price)}</b>
-          {ok && <span className="ctb-kz">{data.killzone}</span>}
+          {ok && <span className="ctb-kz">{data.killzone} · {t("Nến OANDA", "OANDA candles")}</span>}
         </span>
         <span className="ctb-spacer" />
         <TfSelector tf={tf} wave={ok ? data.wave : undefined} onChange={onTf} />

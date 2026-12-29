@@ -6,6 +6,7 @@ export function useStoredState<T>(key: string, initial: T, json = false): [T, (v
     try {
       const raw = localStorage.getItem(key);
       if (raw == null) return initial;
+      if (typeof initial === "boolean") return (raw === "true") as unknown as T;   // lưu dạng chữ: "false" không được hiểu là bật
       return json ? (JSON.parse(raw) as T) ?? initial : (raw as unknown as T);
     } catch {
       return initial;

@@ -51,7 +51,7 @@ export function startMacro() {
     } catch (e) {
       error = `Vàng: ${(e as Error).message}`;
     }
-    Object.assign(macro, { drivers, gold, score: biasScore(drivers), updated: vnClock(), error });
+    Object.assign(macro, { drivers, gold, score: Math.round((biasScore(drivers) + Math.max(-3, Math.min(3, (Number((gold as { pct?: number } | null)?.pct) || 0) * 2))) * 100) / 100, updated: vnClock(), error });
   }, 25_000);
 
   loop(async () => {
